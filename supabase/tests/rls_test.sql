@@ -1,7 +1,7 @@
 -- Security and logic checks. Run: npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(33);
+select plan(37);
 
 -- People: A lists jewellery, B is a customer, C is a bystander, D is the admin.
 insert into auth.users (id, email, aud, role) values
@@ -16,6 +16,18 @@ select throws_ok(
   $$insert into auth.users (id, email, aud, role) values (gen_random_uuid(), 'x@gmail.com', 'authenticated', 'authenticated')$$,
   'P0001', 'Only TSBI email addresses can join', 'outside email is blocked');
 select is((select count(*) from public.profiles where email like '%@tsbi.in' and id::text like '00000000-0000-0000-0000-00000000000_'), 4::bigint, 'company signups get a profile');
+select throws_ok(
+  $$insert into auth.users (id, email, aud, role) values (gen_random_uuid(), 'x@tsbi.in.example.com', 'authenticated', 'authenticated')$$,
+  'P0001', 'Only TSBI email addresses can join', 'lookalike domain is blocked');
+select throws_ok(
+  $$insert into auth.users (id, phone, aud, role) values (gen_random_uuid(), '919800000000', 'authenticated', 'authenticated')$$,
+  'P0001', 'Only TSBI email addresses can join', 'an account without an email is blocked');
+select throws_ok(
+  $$update auth.users set email = 'a@gmail.com' where id = '00000000-0000-0000-0000-00000000000a'$$,
+  'P0001', 'Only TSBI email addresses can join', 'nobody can move their account to an outside email');
+select lives_ok(
+  $$update auth.users set email = 'a.new@tsbi.in' where id = '00000000-0000-0000-0000-00000000000a'$$,
+  'moving to another TSBI address is fine');
 
 -- Fixed rows created as postgres
 insert into public.listings (id, owner_id, kind, title, category, description, city, consent_confirmed)
