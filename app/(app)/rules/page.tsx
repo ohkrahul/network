@@ -36,8 +36,8 @@ export default async function RulesPage() {
   const { lang } = await me()
   const r = RULES[lang]
   return (
-    <article className="max-w-2xl">
-      <h1 className="font-heading text-3xl text-primary">{r.title}</h1>
+    <article className="mx-auto max-w-2xl">
+      <h1 className="font-heading text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{r.title}</h1>
       <ol className="mt-6 list-decimal space-y-4 pl-6 text-lg leading-relaxed marker:font-semibold marker:text-primary">
         {r.items.map((x) => (
           <li key={x}>{x}</li>

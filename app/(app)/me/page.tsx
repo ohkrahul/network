@@ -6,7 +6,7 @@ import { thumbs as thumbUrls } from '@/lib/media'
 import { t } from '@/lib/i18n'
 import { signOut } from '@/app/actions'
 import { ProfileForm } from '@/components/profile-form'
-import { ListingRow, type ListingLite } from '@/components/listing-row'
+import { LISTING_GRID, ListingRow, type ListingLite } from '@/components/listing-row'
 import { RequestRow, type RequestLite } from '@/components/request-row'
 import { BadgeList } from '@/components/badge-list'
 import { DeleteAccount, InstallApp, PrefSwitch, PushToggle } from '@/components/app-controls'
@@ -15,9 +15,9 @@ import { Button } from '@/components/ui/button'
 export default async function MePage() {
   const { uid, profile, lang } = await me()
   const [mine, requests, saved, [{ badges }]] = await Promise.all([
-    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings where owner_id = ${uid} order by created_at desc`,
+    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category from listings where owner_id = ${uid} order by created_at desc`,
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests where requester_id = ${uid} order by created_at desc limit 20`,
-    sql<ListingLite>`select l.id, l.title, l.kind, l.city, l.offer, l.checked, l.photos, l.owner_id, l.is_active
+    sql<ListingLite>`select l.id, l.title, l.kind, l.city, l.offer, l.checked, l.photos, l.owner_id, l.is_active, l.category
       from saves s join listings l on l.id = s.listing_id where s.user_id = ${uid} and l.is_active order by s.created_at desc`,
     sql<{ badges: string[] }>`select user_badges(${uid}) as badges`,
   ])
@@ -40,7 +40,7 @@ export default async function MePage() {
     <div className="grid gap-12 lg:grid-cols-[1fr_20rem] lg:items-start">
       <div className="space-y-12">
         <header className="space-y-3">
-          <h1 className="font-heading text-3xl text-primary">{profile.name}</h1>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{profile.name}</h1>
           <p className="text-muted-foreground">
             {profile.department}
             {profile.department && ', '}
@@ -61,7 +61,7 @@ export default async function MePage() {
           }
         >
           {mine.length ? (
-            <ul className="divide-y rounded-xl border">
+            <ul className={`${LISTING_GRID}`}>
               {mine.map((l) => (
                 <ListingRow key={l.id} l={l} lang={lang} thumb={thumbs[l.photos[0]]} />
               ))}
@@ -83,7 +83,7 @@ export default async function MePage() {
 
         {saved.length > 0 && (
           <Section id="saved" title={t(lang, 'saved_listings')}>
-            <ul className="divide-y rounded-xl border">
+            <ul className={`${LISTING_GRID}`}>
               {saved.map((l) => (
                 <ListingRow key={l.id} l={l} lang={lang} owner={names[l.owner_id]?.name} thumb={thumbs[l.photos[0]]} />
               ))}

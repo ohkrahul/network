@@ -1,15 +1,15 @@
 import type { Metadata, Viewport } from 'next'
 import { Suspense } from 'react'
-import { Mukta, Yatra_One } from 'next/font/google'
+import { Poppins } from 'next/font/google'
 import { Toaster } from '@/components/ui/sonner'
 import './globals.css'
 
-const mukta = Mukta({
-  variable: '--font-mukta',
+// TSBI's brand typeface (tsbi.in); it also covers Hindi (Devanagari).
+const poppins = Poppins({
+  variable: '--font-poppins',
   weight: ['400', '500', '600', '700'],
   subsets: ['latin', 'devanagari'],
 })
-const yatra = Yatra_One({ variable: '--font-yatra', weight: '400', subsets: ['latin', 'devanagari'] })
 
 // Link previews (WhatsApp etc.) only ever show this, never what's inside a listing.
 export const metadata: Metadata = {
@@ -19,11 +19,11 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-export const viewport: Viewport = { themeColor: '#a4161a' }
+export const viewport: Viewport = { themeColor: '#ffffff' }
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={`${mukta.variable} ${yatra.variable} h-full antialiased`}>
+    <html lang="en" className={`${poppins.variable} h-full antialiased`}>
       <body className="min-h-dvh bg-background">
         <Suspense fallback={<div className="min-h-dvh" aria-busy="true" />}>{children}</Suspense>
         <Toaster position="top-center" />

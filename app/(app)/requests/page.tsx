@@ -25,7 +25,7 @@ export default async function RequestsPage(props: PageProps<'/requests'>) {
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_22rem] lg:items-start">
       <section>
-        <h1 className="font-heading text-3xl text-primary">{t(lang, 'requests_title')}</h1>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t(lang, 'requests_title')}</h1>
         {requests.length ? (
           <ul className="mt-6 divide-y rounded-xl border">
             {requests.map((r) => (

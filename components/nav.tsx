@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { Brand } from '@/components/brand'
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 
 type Labels = Record<
@@ -116,32 +117,30 @@ export function Nav(props: {
     </Link>
   )
 
-  const Wordmark = () => (
-    <Link href="/" className="font-heading text-2xl leading-none text-primary">
-      TSBI Network
+  const Wordmark = ({ size }: { size: 'sm' | 'md' }) => (
+    <Link href="/" aria-label="TSBI Network home" className="rounded-md">
+      <Brand size={size} />
     </Link>
   )
 
   return (
     <>
       {/* Laptop and desktop: sidebar */}
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-secondary/60 px-4 py-6 lg:flex">
-        <div className="flex items-start justify-between gap-2 px-2">
-          <div>
-            <Wordmark />
-            <p className="mt-2 text-sm leading-snug text-muted-foreground">{l.tagline}</p>
-          </div>
+      <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-background px-4 py-6 lg:flex">
+        <div className="flex items-center justify-between gap-2 px-2">
+          <Wordmark size="md" />
           <Bell />
         </div>
-        <nav className="mt-8 flex flex-col gap-1">
+        <p className="mt-3 px-2 text-xs leading-snug text-muted-foreground">{l.tagline}</p>
+        <nav className="mt-6 flex flex-col gap-0.5">
           {items.map((i) => (
             <Link
               key={i.href}
               href={i.href}
               aria-current={active(i.href) ? 'page' : undefined}
               className={cn(
-                'flex h-11 items-center gap-3 rounded-lg px-3 text-[0.95rem] font-medium text-foreground/80 hover:bg-background hover:text-foreground',
-                active(i.href) && 'bg-background text-primary shadow-[inset_3px_0_0_var(--primary)]',
+                'flex h-11 items-center gap-3 rounded-lg px-3 text-[0.95rem] font-medium text-foreground/75 hover:bg-secondary hover:text-ink',
+                active(i.href) && 'bg-accent text-primary hover:bg-accent hover:text-primary',
               )}
             >
               <i.icon className="size-5" />
@@ -154,7 +153,7 @@ export function Nav(props: {
 
       {/* Phone and tablet: top bar */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/95 px-4 backdrop-blur lg:hidden">
-        <Wordmark />
+        <Wordmark size="sm" />
         <Bell />
       </header>
 

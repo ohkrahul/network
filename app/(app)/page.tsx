@@ -5,11 +5,13 @@ import { sql } from '@/lib/db'
 import { thumbs as thumbUrls } from '@/lib/media'
 import { embedText } from '@/lib/ai'
 import { t, type Lang } from '@/lib/i18n'
-import { ListingRow, type ListingLite } from '@/components/listing-row'
+import { LISTING_GRID, ListingRow, type ListingLite } from '@/components/listing-row'
 import { RequestRow, type RequestLite } from '@/components/request-row'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { categoryIcon } from '@/lib/category-icons'
+import { NetworkMosaic } from '@/components/network-mosaic'
 
 type Hit = { kind: string; id: string; title: string; snippet: string; category: string; city: string; parent_id: string | null }
 
@@ -32,19 +34,23 @@ export default async function Home(props: PageProps<'/'>) {
 
   return (
     <div className="space-y-10">
-      <form action="/" className="rounded-xl bg-primary p-4 sm:p-6">
-        <label htmlFor="q" className="font-heading text-2xl text-primary-foreground sm:text-3xl">
+      <form action="/" className="rounded-2xl border bg-background px-5 py-6 sm:px-8 sm:py-7">
+        <label htmlFor="q" className="font-heading text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
           {t(lang, 'r_title')}
         </label>
-        <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_12rem_auto]">
-          <Input
-            id="q"
-            name="q"
-            defaultValue={q}
-            placeholder={t(lang, 'search_placeholder')}
-            className="h-12 bg-background text-base"
-            enterKeyHint="search"
-          />
+        <p className="mt-1 text-muted-foreground">{t(lang, 'hero_sub')}</p>
+        <div className="mt-5 grid gap-2 sm:grid-cols-[minmax(0,1fr)_13rem_auto]">
+          <div className="relative">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              id="q"
+              name="q"
+              defaultValue={q}
+              placeholder={t(lang, 'search_placeholder')}
+              className="h-12 bg-background pl-11 text-base"
+              enterKeyHint="search"
+            />
+          </div>
           <Input
             name="city"
             defaultValue={city}
@@ -58,10 +64,20 @@ export default async function Home(props: PageProps<'/'>) {
               <option key={c} value={c} />
             ))}
           </datalist>
-          <Button type="submit" size="lg" variant="secondary" className="h-12">
-            <SearchIcon /> {t(lang, 'search_btn')}
+          <Button type="submit" size="lg" className="h-12 px-6">
+            {t(lang, 'search_btn')}
           </Button>
         </div>
+        {!q && !cat && (
+          <p className="mt-4 hidden flex-wrap items-center gap-2 text-sm text-muted-foreground sm:flex">
+            <span>{t(lang, 'popular')}</span>
+            {['food', 'jewellery', 'insurance', 'property', 'home'].map((slug) => (
+              <Link key={slug} href={`/?cat=${slug}`} className="rounded-full border px-3 py-1 text-foreground hover:border-primary hover:text-primary">
+                {catName(slug)}
+              </Link>
+            ))}
+          </p>
+        )}
       </form>
 
       {q ? (
@@ -71,20 +87,26 @@ export default async function Home(props: PageProps<'/'>) {
       ) : (
         <>
           <section aria-labelledby="cats">
-            <h2 id="cats" className="text-lg font-semibold">
+            <h2 id="cats" className="text-lg font-semibold text-ink">
               {t(lang, 'browse_categories')}
             </h2>
-            <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              {categories.map((c) => (
-                <li key={c.slug}>
-                  <Link
-                    href={`/?cat=${c.slug}`}
-                    className="flex h-full min-h-16 items-center rounded-lg border-2 border-primary/15 px-4 py-3 font-heading text-lg leading-tight text-primary hover:border-primary hover:bg-primary hover:text-primary-foreground"
-                  >
-                    {lang === 'hi' ? c.name_hi : c.name}
-                  </Link>
-                </li>
-              ))}
+            <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {categories.map((c) => {
+                const Icon = categoryIcon(c.slug)
+                return (
+                  <li key={c.slug}>
+                    <Link
+                      href={`/?cat=${c.slug}`}
+                      className="group flex h-full items-center gap-3 rounded-xl border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-accent/30"
+                    >
+                      <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-accent text-primary group-hover:bg-primary group-hover:text-primary-foreground">
+                        <Icon className="size-5" strokeWidth={1.8} aria-hidden />
+                      </span>
+                      <span className="text-[0.95rem] leading-tight font-medium text-ink">{lang === 'hi' ? c.name_hi : c.name}</span>
+                    </Link>
+                  </li>
+                )
+              })}
             </ul>
           </section>
           <Landing lang={lang} />
@@ -99,7 +121,7 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
   const hits = await sql<Hit>`select * from search_all(${q}, ${q_embedding}::vector, ${city || null})`
   const listingIds = hits.filter((h) => h.kind === 'listing').map((h) => h.id)
   const rows = listingIds.length
-    ? await sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active
+    ? await sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category
         from listings where id = any(${listingIds}::uuid[])`
     : []
   const byId = new Map(rows.map((r) => [r.id, r]))
@@ -110,7 +132,9 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
 
   if (!hits.length) {
     return (
-      <div className="rounded-xl border border-dashed p-8 text-center">
+      <div className="rounded-xl border border-dashed bg-background p-8 text-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/illustrations/people-search.svg" alt="" className="mx-auto mb-5 h-36 w-auto" />
         <p className="mx-auto max-w-prose text-muted-foreground">{t(lang, 'no_results', { q })}</p>
         <Button asChild size="lg" className="mt-5">
           <Link href={`/requests?new=${encodeURIComponent(q)}`}>{t(lang, 'post_this')}</Link>
@@ -130,7 +154,7 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
         </TabsTrigger>
       </TabsList>
       <TabsContent value="people">
-        <ul className="mt-3 divide-y rounded-xl border">
+        <ul className={`mt-3 ${LISTING_GRID}`}>
           {listings.map((l) => (
             <ListingRow key={l.id} l={l} lang={lang} owner={names[l.owner_id]?.name} thumb={thumbs[l.photos[0]]} />
           ))}
@@ -174,7 +198,7 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
 async function CategoryView({ cat, lang, title }: { cat: string; lang: Lang; title: string }) {
   const since = await daysAgo(30)
   const [ls, rs] = await Promise.all([
-    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings
+    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category from listings
       where category = ${cat} and is_active order by checked desc, updated_at desc limit 100`,
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
       where category = ${cat} and status <> 'closed' and created_at > ${since} order by created_at desc limit 20`,
@@ -184,13 +208,13 @@ async function CategoryView({ cat, lang, title }: { cat: string; lang: Lang; tit
   return (
     <div className="space-y-8">
       <div className="flex items-baseline justify-between gap-4">
-        <h1 className="font-heading text-3xl text-primary">{title}</h1>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{title}</h1>
         <Link href="/" className="text-sm underline underline-offset-4">
           {t(lang, 'back')}
         </Link>
       </div>
       {ls.length ? (
-        <ul className="divide-y rounded-xl border">
+        <ul className={`${LISTING_GRID}`}>
           {ls.map((l) => (
             <ListingRow key={l.id} l={l} lang={lang} owner={names[l.owner_id]?.name} thumb={thumbs[l.photos[0]]} />
           ))}
@@ -220,37 +244,43 @@ async function Landing({ lang }: { lang: Lang }) {
   const [rs, ls] = await Promise.all([
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
       where urgency = 'today' and status = 'open' and created_at > ${since} order by created_at desc limit 5`,
-    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings
+    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category from listings
       where is_active order by created_at desc limit 8`,
   ])
   const names = await namesFor([...ls.map((l) => l.owner_id), ...rs.map((r) => r.requester_id)])
   const thumbs = thumbUrls(ls.map((l) => l.photos[0]))
   return (
-    <div className="grid gap-10 lg:grid-cols-2">
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+      <div className="min-w-0 space-y-10">
       <section aria-labelledby="urgent">
-        <h2 id="urgent" className="text-lg font-semibold">
+        <h2 id="urgent" className="text-lg font-semibold text-ink">
           {t(lang, 'urgent_now')}
         </h2>
         {rs.length ? (
-          <ul className="mt-3 divide-y rounded-xl border">
+          <ul className="mt-3 divide-y rounded-xl border bg-background">
             {rs.map((r) => (
               <RequestRow key={r.id} r={r} lang={lang} who={names[r.requester_id]?.name} />
             ))}
           </ul>
         ) : (
-          <p className="mt-3 text-muted-foreground">
-            <Link href="/requests" className="underline underline-offset-4">
-              {t(lang, 'no_requests')}
-            </Link>
-          </p>
+          <div className="mt-3 flex items-center gap-5 rounded-xl border border-dashed bg-background p-5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/illustrations/people-search.svg" alt="" className="hidden h-24 w-auto sm:block" />
+            <div>
+              <p className="text-muted-foreground">{t(lang, 'no_requests_today')}</p>
+              <Button asChild variant="outline" className="mt-3">
+                <Link href="/requests">{t(lang, 'post_request')}</Link>
+              </Button>
+            </div>
+          </div>
         )}
       </section>
       <section aria-labelledby="recent">
-        <h2 id="recent" className="text-lg font-semibold">
+        <h2 id="recent" className="text-lg font-semibold text-ink">
           {t(lang, 'recent_listings')}
         </h2>
         {ls.length ? (
-          <ul className="mt-3 divide-y rounded-xl border">
+          <ul className={`mt-3 ${LISTING_GRID}`}>
             {ls.map((l) => (
               <ListingRow key={l.id} l={l} lang={lang} owner={names[l.owner_id]?.name} thumb={thumbs[l.photos[0]]} />
             ))}
@@ -263,6 +293,20 @@ async function Landing({ lang }: { lang: Lang }) {
           </p>
         )}
       </section>
+      </div>
+      <aside className="overflow-hidden rounded-2xl border bg-background lg:sticky lg:top-8">
+        <div className="relative h-40 overflow-hidden bg-accent/40 p-4">
+          <NetworkMosaic cols={7} rows={3} tone="light" />
+          <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-background to-transparent" />
+        </div>
+        <div className="p-5">
+          <h2 className="text-lg font-semibold text-ink">{t(lang, 'cta_title')}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t(lang, 'cta_body')}</p>
+          <Button asChild className="mt-4 w-full">
+            <Link href="/me/listing">{t(lang, 'new_listing')}</Link>
+          </Button>
+        </div>
+      </aside>
     </div>
   )
 }

@@ -29,8 +29,8 @@ export default async function ChatsPage() {
   const titles = Object.fromEntries(about.map((x) => [x.id, x.title]))
 
   return (
-    <div className="max-w-3xl">
-      <h1 className="font-heading text-3xl text-primary">{t(lang, 'chats_title')}</h1>
+    <div className="mx-auto max-w-3xl">
+      <h1 className="font-heading text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t(lang, 'chats_title')}</h1>
       {chats.length ? (
         <ul className="mt-6 divide-y rounded-xl border">
           {chats.map((c) => {
@@ -69,7 +69,11 @@ export default async function ChatsPage() {
           })}
         </ul>
       ) : (
-        <p className="mt-6 max-w-prose text-muted-foreground">{t(lang, 'no_chats')}</p>
+        <div className="mt-8 rounded-xl border border-dashed bg-background p-8 text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/illustrations/begin-chat.svg" alt="" className="mx-auto mb-5 h-36 w-auto" />
+          <p className="mx-auto max-w-prose text-muted-foreground">{t(lang, 'no_chats')}</p>
+        </div>
       )}
     </div>
   )

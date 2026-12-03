@@ -39,14 +39,14 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
   }
 
   return (
-    <div lang={lang} className="lg:grid lg:min-h-dvh lg:grid-cols-[15rem_1fr]">
+    <div lang={lang} className="bg-[#fbfafd] lg:grid lg:min-h-dvh lg:grid-cols-[16rem_minmax(0,1fr)]">
       <Nav
         isAdmin={profile.is_admin}
         labels={labels}
         initialAlerts={alerts ?? 0}
         initialUnread={chats.filter((c) => c.unread).map((c) => c.id)}
       />
-      <main className="mx-auto w-full max-w-5xl px-4 pt-4 pb-28 sm:px-6 lg:px-10 lg:pt-8 lg:pb-12">
+      <main className="mx-auto w-full max-w-[1440px] min-w-0 px-4 pt-4 pb-28 sm:px-6 lg:px-10 lg:pt-8 lg:pb-12 2xl:px-14">
         {stale.length > 0 && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-accent px-4 py-3 text-accent-foreground">
             <p>{t(lang, 'pending_banner', { n: stale.length })}</p>

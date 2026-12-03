@@ -15,6 +15,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except static files, the app manifest/icons, the service worker, sign-in and the digest job.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icon|apple-icon|sw.js|api/auth|api/digest).*)'],
+  // Pages only: not Next's assets, sign-in, the digest job, or any file (a path with a dot: icons, media, sw.js).
+  matcher: ['/((?!_next/static|_next/image|api/auth|api/digest|.*\\..*).*)'],
 }

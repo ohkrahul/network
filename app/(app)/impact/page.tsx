@@ -29,9 +29,10 @@ export default async function ImpactPage() {
   ]
 
   return (
-    <div className="max-w-4xl space-y-14">
+    <div className="space-y-14">
+      <div className="grid gap-14 xl:grid-cols-2 xl:items-start">
       <header className="space-y-6">
-        <h1 className="font-heading text-3xl text-primary">{t(lang, 'impact_title')}</h1>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t(lang, 'impact_title')}</h1>
         <div className="grid gap-6 sm:grid-cols-2">
           <Figure value={inr(s.totals.value_inr)} label={t(lang, 't_value')} />
           <Figure value={inr(s.totals.saved_inr)} label={t(lang, 't_saved')} />
@@ -50,6 +51,9 @@ export default async function ImpactPage() {
       </header>
 
       {months.length > 0 && <Monthly months={months} lang={lang} />}
+      </div>
+
+      <div className="grid gap-14 xl:grid-cols-[3fr_2fr] xl:items-start">
 
       {s.categories.length > 0 && (
         <section aria-labelledby="cats" className="space-y-4">
@@ -87,10 +91,10 @@ export default async function ImpactPage() {
           <h2 id="helpers" className="text-xl font-semibold">
             {t(lang, 'top_helpers')}
           </h2>
-          <ol className="grid gap-x-10 sm:grid-cols-2">
+          <ol className="grid gap-x-10 sm:grid-cols-2 xl:grid-cols-1">
             {s.top_helpers.map((h, i) => (
               <li key={h.id} className="flex items-baseline gap-3 border-b py-3">
-                <span className="w-6 font-heading text-xl text-primary">{i + 1}</span>
+                <span className="w-6 font-heading text-lg font-semibold text-primary">{i + 1}</span>
                 <span className="flex-1 font-medium">{h.name}</span>
                 <span className="text-sm text-muted-foreground">{t(lang, 'helped_n', { n: h.helped })}</span>
               </li>
@@ -98,6 +102,7 @@ export default async function ImpactPage() {
           </ol>
         </section>
       )}
+      </div>
     </div>
   )
 }
@@ -105,7 +110,7 @@ export default async function ImpactPage() {
 function Figure({ value, label }: { value: string; label: string }) {
   return (
     <div className="border-l-4 border-primary pl-4">
-      <p className="font-heading text-4xl leading-none text-foreground tabular-nums sm:text-5xl">{value}</p>
+      <p className="font-heading text-3xl font-semibold leading-none tracking-tight text-ink tabular-nums sm:text-4xl">{value}</p>
       <p className="mt-2 text-muted-foreground">{label}</p>
     </div>
   )
@@ -145,7 +150,7 @@ function Monthly({ months, lang }: { months: Summary['monthly']; lang: Lang }) {
       <div className="border-b">
         <div className="flex h-48 items-end gap-3 sm:gap-5">
           {months.map((m) => (
-            <div key={m.month} className="flex h-full flex-1 items-end gap-0.5">
+            <div key={m.month} className="flex h-full max-w-24 flex-1 items-end gap-0.5">
               <Bar v={m.connections} color={C1} label={`${monthLabel(m.month)}: ${m.connections} ${t(lang, 't_connections')}`} />
               <Bar v={m.deals} color={C2} label={`${monthLabel(m.month)}: ${m.deals} ${t(lang, 't_deals')}, ${inr(m.value_inr)}`} />
             </div>
@@ -154,7 +159,7 @@ function Monthly({ months, lang }: { months: Summary['monthly']; lang: Lang }) {
       </div>
       <div className="flex gap-3 text-xs text-muted-foreground sm:gap-5">
         {months.map((m) => (
-          <span key={m.month} className="flex-1 text-center">
+          <span key={m.month} className="max-w-24 flex-1 text-center">
             {monthLabel(m.month)}
           </span>
         ))}

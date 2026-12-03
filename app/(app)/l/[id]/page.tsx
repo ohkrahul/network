@@ -4,6 +4,7 @@ import { BadgeCheckIcon, MapPinIcon, PencilIcon, TagIcon } from 'lucide-react'
 import { me } from '@/lib/session'
 import { sql } from '@/lib/db'
 import { media } from '@/lib/media'
+import { categoryIcon } from '@/lib/category-icons'
 import { t, type Key } from '@/lib/i18n'
 import { deleteListing } from '@/app/actions'
 import { ListingActions } from '@/components/listing-actions'
@@ -31,9 +32,16 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
   ])
   const photos = media(l.photos)
   const mine = l.owner_id === uid
+  const CatIcon = categoryIcon(l.category)
 
   return (
-    <article className="max-w-3xl space-y-8">
+    <article className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:gap-12">
+      <div className="min-w-0 space-y-8">
+      {l.photos.length === 0 && (
+        <div className="flex h-40 items-center justify-center rounded-xl bg-accent/60 text-primary">
+          <CatIcon className="size-12" strokeWidth={1.4} aria-hidden />
+        </div>
+      )}
       {l.photos.length > 0 && (
         <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0">
           {l.photos.map((p: string) =>
@@ -63,7 +71,7 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
             </Badge>
           )}
         </div>
-        <h1 className="font-heading text-3xl leading-tight text-foreground sm:text-4xl">{l.title}</h1>
+        <h1 className="font-heading text-2xl font-semibold leading-tight tracking-tight text-ink sm:text-3xl">{l.title}</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
           <span>{t(lang, `kind_${l.kind}` as Key)}</span>
           {owner && (
@@ -93,35 +101,6 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
 
       {l.description && <p className="max-w-prose text-lg leading-relaxed whitespace-pre-line">{l.description}</p>}
 
-      {mine ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border p-4">
-          <p className="flex-1 text-muted-foreground">{t(lang, 'your_listing')}</p>
-          <Button asChild variant="outline">
-            <Link href={`/me/listing?id=${l.id}`}>
-              <PencilIcon /> {t(lang, 'edit')}
-            </Link>
-          </Button>
-          <form action={deleteListing.bind(null, l.id)}>
-            <Button variant="destructive">{t(lang, 'delete')}</Button>
-          </form>
-        </div>
-      ) : (
-        <ListingActions
-          listingId={l.id}
-          title={l.title}
-          whatsapp={owner?.whatsapp ?? null}
-          saved={Boolean(saved)}
-          labels={{
-            chat: t(lang, 'chat'),
-            call: t(lang, 'call'),
-            whatsapp: t(lang, 'whatsapp_btn'),
-            save: t(lang, 'save_listing'),
-            saved: t(lang, 'saved'),
-            share: t(lang, 'share'),
-            copied: t(lang, 'link_copied'),
-          }}
-        />
-      )}
 
       {r.recs.length > 0 && (
         <section aria-labelledby="recs" className="space-y-4">
@@ -138,6 +117,41 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
           </ul>
         </section>
       )}
+      </div>
+      <aside className="lg:sticky lg:top-8">
+        <div className="space-y-4 rounded-xl border bg-background p-5">
+          <p className="text-sm font-medium text-muted-foreground">{t(lang, mine ? 'manage' : 'get_in_touch')}</p>
+          {mine ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="w-full text-muted-foreground">{t(lang, 'your_listing')}</p>
+              <Button asChild variant="outline">
+                <Link href={`/me/listing?id=${l.id}`}>
+                  <PencilIcon /> {t(lang, 'edit')}
+                </Link>
+              </Button>
+              <form action={deleteListing.bind(null, l.id)}>
+                <Button variant="destructive">{t(lang, 'delete')}</Button>
+              </form>
+            </div>
+          ) : (
+            <ListingActions
+              listingId={l.id}
+              title={l.title}
+              whatsapp={owner?.whatsapp ?? null}
+              saved={Boolean(saved)}
+              labels={{
+                chat: t(lang, 'chat'),
+                call: t(lang, 'call'),
+                whatsapp: t(lang, 'whatsapp_btn'),
+                save: t(lang, 'save_listing'),
+                saved: t(lang, 'saved'),
+                share: t(lang, 'share'),
+                copied: t(lang, 'link_copied'),
+              }}
+            />
+          )}
+        </div>
+      </aside>
     </article>
   )
 }

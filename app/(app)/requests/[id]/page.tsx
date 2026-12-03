@@ -23,7 +23,7 @@ export default async function RequestPage(props: PageProps<'/requests/[id]'>) {
   const [replies, ls, myListings] = await Promise.all([
     sql<{ id: string; author_id: string; body: string; listing_id: string | null; created_at: string }>`
       select id, author_id, body, listing_id, created_at from replies where request_id = ${id} order by created_at`,
-    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings
+    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category from listings
       where category = ${r.category} and is_active and owner_id <> ${r.requester_id} order by checked desc limit 6`,
     sql<{ id: string; title: string }>`select id, title from listings where owner_id = ${uid} and is_active`,
   ])
@@ -38,14 +38,14 @@ export default async function RequestPage(props: PageProps<'/requests/[id]'>) {
   const fmt = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[1fr_20rem] lg:items-start">
+    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
       <article className="space-y-8">
         <header className="space-y-3">
           <div className="flex flex-wrap gap-2">
             <UrgencyBadge urgency={r.urgency} lang={lang} />
             <StatusBadge status={r.status} lang={lang} />
           </div>
-          <h1 className="font-heading text-3xl leading-tight sm:text-4xl">{r.title}</h1>
+          <h1 className="font-heading text-2xl font-semibold leading-tight tracking-tight text-ink sm:text-3xl">{r.title}</h1>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
             <Link href={`/u/${r.requester_id}`} className="font-medium text-foreground underline-offset-4 hover:underline">
               {t(lang, 'r_posted_by', { name: names[r.requester_id]?.name || t(lang, 'someone') })}
@@ -129,7 +129,7 @@ export default async function RequestPage(props: PageProps<'/requests/[id]'>) {
           <h2 id="matching" className="text-lg font-semibold">
             {t(lang, 'matching')}
           </h2>
-          <ul className="mt-3 divide-y rounded-xl border">
+          <ul className="mt-3 grid gap-3">
             {ls.map((l) => (
               <ListingRow key={l.id} l={l} lang={lang} owner={names[l.owner_id]?.name} thumb={thumbs[l.photos[0]]} />
             ))}

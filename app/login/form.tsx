@@ -45,7 +45,7 @@ export function LoginForm({ labels: l, next }: { labels: Labels; next: string })
   }
 
   return (
-    <div className="mt-8 rounded-xl border bg-background p-6 shadow-sm">
+    <div className="mt-8 rounded-xl border bg-background p-6">
       <h2 className="text-lg font-semibold">{l.title}</h2>
       {step === 'email' ? (
         <form onSubmit={sendCode} className="mt-4 grid gap-3">
