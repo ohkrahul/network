@@ -26,13 +26,13 @@ update profiles set is_admin = true where email = 'name@tsbi.in';
 
 ## Schema changes
 
-Add a numbered file to `db/migrations/` and apply it:
+Add a numbered file to `db/migrations/` and apply it locally:
 
 ```bash
-node --env-file=.env.local scripts/migrate.mjs                      # local
-vercel env pull prod.env --environment production --yes \
-  && node --env-file=prod.env scripts/migrate.mjs && rm prod.env      # Neon
+node --env-file=.env.local scripts/migrate.mjs
 ```
+
+Production (Neon) applies it by itself: every production deploy runs `scripts/migrate.mjs` before `next build` (see `buildCommand` in `vercel.json`). If a migration fails, the build fails and the live site stays on the previous version. Preview deploys skip it. Each migration runs once, in its own transaction, so write them to be safe on live data (add columns as nullable or with defaults, backfill in the same file).
 
 ## Environment variables
 
