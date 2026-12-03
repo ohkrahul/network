@@ -5,7 +5,6 @@ import { mediaEnabled, thumbs } from '@/lib/media'
 import { aiEnabled } from '@/lib/ai'
 import { t } from '@/lib/i18n'
 import { ListingForm } from '@/components/listing-form'
-import { NetworkMosaic } from '@/components/network-mosaic'
 
 export default async function ListingEditor(props: PageProps<'/me/listing'>) {
   const { uid, lang } = await me()
@@ -35,9 +34,9 @@ export default async function ListingEditor(props: PageProps<'/me/listing'>) {
       />
       </div>
       <aside className="hidden overflow-hidden rounded-2xl border bg-background xl:sticky xl:top-8 xl:block">
-        <div className="relative h-32 overflow-hidden bg-accent/40 p-4">
-          <NetworkMosaic cols={6} rows={3} tone="light" />
-          <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-background to-transparent" />
+        <div className="flex h-40 items-center justify-center bg-accent/50 px-6 pt-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/illustrations/collaboration.svg" alt="" className="h-full w-auto" />
         </div>
         <div className="p-5">
           <h2 className="font-semibold text-ink">{t(lang, 'tips_title')}</h2>

@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { categoryIcon } from '@/lib/category-icons'
-import { NetworkMosaic } from '@/components/network-mosaic'
 
 type Hit = { kind: string; id: string; title: string; snippet: string; category: string; city: string; parent_id: string | null }
 
@@ -295,9 +294,9 @@ async function Landing({ lang }: { lang: Lang }) {
       </section>
       </div>
       <aside className="overflow-hidden rounded-2xl border bg-background lg:sticky lg:top-8">
-        <div className="relative h-40 overflow-hidden bg-accent/40 p-4">
-          <NetworkMosaic cols={7} rows={3} tone="light" />
-          <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-background to-transparent" />
+        <div className="flex h-44 items-center justify-center bg-accent/50 px-6 pt-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/illustrations/connecting-teams.svg" alt="" className="h-full w-auto" />
         </div>
         <div className="p-5">
           <h2 className="text-lg font-semibold text-ink">{t(lang, 'cta_title')}</h2>

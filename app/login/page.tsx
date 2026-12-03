@@ -1,7 +1,6 @@
 import { cookieLang } from '@/lib/session'
 import { t } from '@/lib/i18n'
 import { Brand } from '@/components/brand'
-import { NetworkMosaic } from '@/components/network-mosaic'
 import { LoginForm } from './form'
 
 // Visited once, so it can wait for its data instead of showing a skeleton first.
@@ -23,13 +22,13 @@ export default async function LoginPage(props: PageProps<'/login'>) {
   }
   return (
     <main lang={lang} className="grid min-h-dvh lg:grid-cols-[minmax(24rem,40%)_minmax(0,1fr)]">
-      {/* Laptop and up: every kind of business on the network, lighting up in turn. */}
-      <section className="relative hidden overflow-hidden bg-ink lg:block">
-        <NetworkMosaic cols={8} rows={12} className="absolute -top-4 -right-8 -left-4" />
-        <div className="absolute inset-0 bg-gradient-to-t from-ink from-25% via-ink/70 via-50% to-ink/0" />
-        <div className="absolute inset-x-0 bottom-0 p-10 text-white xl:p-12">
-          <p className="text-2xl leading-tight font-semibold tracking-tight xl:text-3xl">{t(lang, 'login_pitch')}</p>
-          <p className="mt-3 text-white/80">{t(lang, 'login_pitch_sub')}</p>
+      {/* Laptop and up: two colleagues closing a deal, the point of the tool. */}
+      <section className="hidden flex-col justify-center gap-12 bg-accent/60 px-12 py-12 lg:flex xl:px-16">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/illustrations/business-deal.svg" alt="" className="mx-auto h-auto w-full max-w-md" />
+        <div className="max-w-md">
+          <p className="text-2xl leading-tight font-semibold tracking-tight text-ink xl:text-3xl">{t(lang, 'login_pitch')}</p>
+          <p className="mt-3 text-muted-foreground">{t(lang, 'login_pitch_sub')}</p>
         </div>
       </section>
 

@@ -91,26 +91,3 @@
     @apply font-sans;
   }
 }
-/* Network mosaic (components/network-mosaic.tsx): tiles glow TSBI pink one after another. */
-.network-mosaic {
-  --tile-bg: rgb(255 255 255 / 0.06);
-  --tile-fg: rgb(255 255 255 / 0.5);
-}
-.network-mosaic[data-tone='light'] {
-  --tile-bg: var(--accent);
-  --tile-fg: rgb(224 25 125 / 0.45);
-}
-.mosaic-tile {
-  background: var(--tile-bg);
-  color: var(--tile-fg);
-  animation: mosaic-glow 12s ease-in-out infinite;
-}
-@keyframes mosaic-glow {
-  0%, 14%, 100% { background: var(--tile-bg); color: var(--tile-fg); }
-  5%, 9% { background: var(--primary); color: #fff; }
-}
-/* Less motion: no animation, a few tiles lit for good. */
-@media (prefers-reduced-motion: reduce) {
-  .mosaic-tile { animation: none; }
-  .mosaic-tile:nth-child(7n + 3) { background: var(--primary); color: #fff; }
-}
