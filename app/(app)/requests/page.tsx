@@ -1,26 +1,23 @@
-import { daysAgo, me, namesFor } from '@/lib/supabase'
+import { daysAgo, me, namesFor } from '@/lib/session'
+import { sql } from '@/lib/db'
 import { aiEnabled } from '@/lib/ai'
 import { t } from '@/lib/i18n'
-import { RequestRow, REQUEST_COLUMNS, type RequestLite } from '@/components/request-row'
+import { RequestRow, type RequestLite } from '@/components/request-row'
 import { RequestForm } from '@/components/request-form'
 
 const ORDER = { today: 0, week: 1, anytime: 2 }
 
 export default async function RequestsPage(props: PageProps<'/requests'>) {
-  const { supabase, lang } = await me()
+  const { lang } = await me()
   const sp = await props.searchParams
-  const [{ data: categories }, { data }] = await Promise.all([
-    supabase.from('categories').select('slug, name, name_hi').order('name'),
-    supabase
-      .from('requests')
-      .select(REQUEST_COLUMNS)
-      .neq('status', 'closed')
-      .gt('created_at', await daysAgo(30))
-      .order('created_at', { ascending: false })
-      .limit(200),
+  const since = await daysAgo(30)
+  const [categories, data] = await Promise.all([
+    sql<{ slug: string; name: string; name_hi: string }>`select slug, name, name_hi from categories order by name`,
+    sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
+      where status <> 'closed' and created_at > ${since} order by created_at desc limit 200`,
   ])
   // Urgent first, then newest. Requests drop off the board after 30 days (they stay searchable).
-  const requests = ((data ?? []) as RequestLite[]).sort(
+  const requests = data.sort(
     (a, b) => ORDER[a.urgency] - ORDER[b.urgency] || Date.parse(b.created_at) - Date.parse(a.created_at),
   )
   const names = await namesFor(requests.map((r) => r.requester_id))

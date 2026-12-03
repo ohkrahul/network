@@ -1,43 +1,39 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { LockIcon, MapPinIcon } from 'lucide-react'
-import { me, namesFor, signed } from '@/lib/supabase'
+import { me, namesFor } from '@/lib/session'
+import { sql } from '@/lib/db'
+import { thumbs as thumbUrls } from '@/lib/media'
 import { inr, t } from '@/lib/i18n'
 import { closeRequest, startChat } from '@/app/actions'
-import { ListingRow, LISTING_COLUMNS, type ListingLite } from '@/components/listing-row'
+import { ListingRow, type ListingLite } from '@/components/listing-row'
 import { StatusBadge, UrgencyBadge } from '@/components/request-row'
 import { ReplyForm } from '@/components/reply-form'
 import { ShareButton } from '@/components/listing-actions'
 import { Button } from '@/components/ui/button'
 
 export default async function RequestPage(props: PageProps<'/requests/[id]'>) {
-  const { supabase, uid, lang } = await me()
+  const { uid, lang } = await me()
   const { id } = await props.params
-  const { data: r } = await supabase.from('requests').select('*').eq('id', id).maybeSingle()
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
+  const [r] = await sql`select id, requester_id, title, category, details, city, urgency, budget_inr, status, created_at
+    from requests where id = ${id}`
   if (!r) notFound()
 
-  const [{ data: replies }, { data: matches }, { data: myListings }] = await Promise.all([
-    supabase.from('replies').select('id, author_id, body, listing_id, created_at').eq('request_id', id).order('created_at'),
-    supabase
-      .from('listings')
-      .select(LISTING_COLUMNS)
-      .eq('category', r.category)
-      .eq('is_active', true)
-      .neq('owner_id', r.requester_id)
-      .order('checked', { ascending: false })
-      .limit(6),
-    supabase.from('listings').select('id, title').eq('owner_id', uid).eq('is_active', true),
+  const [replies, ls, myListings] = await Promise.all([
+    sql<{ id: string; author_id: string; body: string; listing_id: string | null; created_at: string }>`
+      select id, author_id, body, listing_id, created_at from replies where request_id = ${id} order by created_at`,
+    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings
+      where category = ${r.category} and is_active and owner_id <> ${r.requester_id} order by checked desc limit 6`,
+    sql<{ id: string; title: string }>`select id, title from listings where owner_id = ${uid} and is_active`,
   ])
-  const ls = (matches ?? []) as ListingLite[]
-  const attached = [...new Set((replies ?? []).map((x) => x.listing_id).filter(Boolean))] as string[]
-  const { data: attachedRows } = attached.length
-    ? await supabase.from('listings').select('id, title').in('id', attached)
-    : { data: [] }
-  const listingTitle = Object.fromEntries((attachedRows ?? []).map((x) => [x.id, x.title]))
-  const [names, thumbs] = await Promise.all([
-    namesFor([r.requester_id, ...(replies ?? []).map((x) => x.author_id), ...ls.map((l) => l.owner_id)]),
-    signed('listing-photos', ls.map((l) => l.photos[0]).filter(Boolean)),
-  ])
+  const attached = [...new Set(replies.map((x) => x.listing_id).filter(Boolean))] as string[]
+  const attachedRows = attached.length
+    ? await sql<{ id: string; title: string }>`select id, title from listings where id = any(${attached}::uuid[])`
+    : []
+  const listingTitle = Object.fromEntries(attachedRows.map((x) => [x.id, x.title]))
+  const names = await namesFor([r.requester_id, ...replies.map((x) => x.author_id), ...ls.map((l) => l.owner_id)])
+  const thumbs = thumbUrls(ls.map((l) => l.photos[0]))
   const mine = r.requester_id === uid
   const fmt = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 

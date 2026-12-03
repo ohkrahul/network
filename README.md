@@ -2,7 +2,7 @@
 
 An internal directory for TSBI colleagues: list a business (yours or your family's), a contact you can introduce, or something you know a lot about. Post what you need, get answers in public or in a private chat, and log how it went so the network's impact can be reported.
 
-Next.js (App Router, Cache Components) + Supabase (Postgres, Auth, Realtime, Storage, pgvector) on Vercel. Installs as an app (PWA) with push alerts. English and Hindi.
+Next.js (App Router, Cache Components) on Vercel, Neon Postgres for data, Cloudinary for photos, videos and chat files, Better Auth for sign-in (6-digit email codes, @tsbi.in only). Installs as an app (PWA) with push alerts. English and Hindi.
 
 ## Run it locally
 
@@ -10,17 +10,28 @@ Needs Node 22+ and Docker.
 
 ```bash
 npm install
-npx supabase start          # local Postgres, Auth, Storage, Realtime, Mailpit
-npx supabase test db        # row-level security and logic tests (pgTAP)
-npm run dev                 # http://localhost:3000
+docker run -d --name tsbi-pg -e POSTGRES_PASSWORD=postgres -p 5433:5432 pgvector/pgvector:pg17
+node --env-file=.env.local scripts/migrate.mjs     # create the schema
+node --env-file=.env.local scripts/check-db.mjs    # database rule checks (rolled back)
+MAIL_PROVIDER= npm run dev                          # http://localhost:3000, sign-in codes print to the console
 ```
 
-Sign in with any `@tsbi.in` address. Locally, sign-in codes and app emails land in Mailpit at http://127.0.0.1:54324.
+Sign in with any `@tsbi.in` address. With `MAIL_PROVIDER` empty, the 6-digit code is printed in the terminal instead of emailed.
 
 To make someone a concierge (admin):
 
 ```sql
-update public.profiles set is_admin = true where email = 'name@tsbi.in';
+update profiles set is_admin = true where email = 'name@tsbi.in';
+```
+
+## Schema changes
+
+Add a numbered file to `db/migrations/` and apply it:
+
+```bash
+node --env-file=.env.local scripts/migrate.mjs                      # local
+vercel env pull prod.env --environment production --yes \
+  && node --env-file=prod.env scripts/migrate.mjs && rm prod.env      # Neon
 ```
 
 ## Environment variables
@@ -29,17 +40,19 @@ Put these in `.env.local` locally and in the Vercel project settings for deploym
 
 | Name | What it is |
 |---|---|
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase project URL and publishable key |
-| `SUPABASE_SECRET_KEY` | Supabase secret key (server only: alerts, digest, account deletion) |
+| `DATABASE_URL` | Postgres connection string (set by the Neon integration on Vercel) |
+| `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Sign-in session secret and the site's public URL |
+| `CLOUDINARY_URL` | `cloudinary://<key>:<secret>@<cloud>`. Empty = uploads are hidden. |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web push keys (`npx web-push generate-vapid-keys`) |
 | `APP_URL` | Public URL of the site, used in email links |
-| `MAIL_PROVIDER`, `MAIL_FROM`, `OUTLOOK_SMTP_*` / `GMAIL_SMTP_*` | Mailbox the app sends alerts and the Monday digest from. Empty = emails print to the server console. |
-| `AI_GATEWAY_API_KEY` | Vercel AI Gateway (smart search, auto-category, "Write it for me"). Empty = keyword search only. Not needed on Vercel, which uses OIDC. |
+| `MAIL_PROVIDER`, `MAIL_FROM`, `OUTLOOK_SMTP_*` / `GMAIL_SMTP_*` | Mailbox that sends sign-in codes, alerts and the Monday digest. Empty = print to the console. |
+| `AI_ENABLED` | `1` turns on smart search, auto-category and "Write it for me" via the Vercel AI Gateway (needs billing on the Vercel team). Off by default. |
 
 ## Where things are
 
-- `supabase/migrations/` – schema, row-level security, storage buckets, search and report functions
-- `supabase/tests/` – pgTAP tests for who can see and change what
-- `app/(app)/` – the signed-in pages; `app/actions.ts` – every server action
+- `db/migrations/` – schema, rules that must always hold (company emails only, consent), search and report functions
+- `scripts/check-db.mjs` – checks for those rules
+- `app/actions.ts` – every server action; who may do what is checked in each query
+- `app/(app)/` – the signed-in pages; `app/api/pulse` and `app/api/chats/[id]` – polled for alerts and chat messages
 - `app/api/digest/route.ts` – Monday 9:00 IST digest, run by Vercel Schedules (`vercel.json`)
 - `lib/i18n.ts` – English and Hindi text

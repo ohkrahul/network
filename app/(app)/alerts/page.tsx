@@ -1,18 +1,16 @@
 import Link from 'next/link'
-import { me } from '@/lib/supabase'
+import { me } from '@/lib/session'
+import { sql } from '@/lib/db'
 import { t } from '@/lib/i18n'
 import { markAlertsRead } from '@/app/actions'
 import { cn } from '@/lib/utils'
 
 export default async function AlertsPage() {
-  const { supabase, lang } = await me()
-  const { data } = await supabase
-    .from('notifications')
-    .select('id, body, link, read_at, created_at')
-    .order('created_at', { ascending: false })
-    .limit(100)
+  const { uid, lang } = await me()
+  const data = await sql<{ id: number; body: string; link: string; read_at: string | null; created_at: string }>`
+    select id, body, link, read_at, created_at from notifications where user_id = ${uid} order by id desc limit 100`
   // Opening the list counts as reading it; the rows below still show which ones were new.
-  if (data?.some((n) => !n.read_at)) await markAlertsRead()
+  if (data.some((n) => !n.read_at)) await markAlertsRead()
 
   return (
     <div className="max-w-3xl">

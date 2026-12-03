@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { browserDb } from '@/lib/supabase-browser'
+import { authClient } from '@/lib/auth-client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -22,9 +22,9 @@ export function LoginForm({ labels: l, next }: { labels: Labels; next: string })
     if (!clean.endsWith('@tsbi.in')) return setError(l.wrongDomain)
     setBusy(true)
     setError('')
-    const { error } = await browserDb().auth.signInWithOtp({ email: clean, options: { shouldCreateUser: true } })
+    const { error } = await authClient.emailOtp.sendVerificationOtp({ email: clean, type: 'sign-in' })
     setBusy(false)
-    if (error) return setError(error.message.includes('TSBI') ? l.wrongDomain : l.error)
+    if (error) return setError(l.error)
     setEmail(clean)
     setStep('code')
   }
@@ -34,7 +34,7 @@ export function LoginForm({ labels: l, next }: { labels: Labels; next: string })
     const token = String(new FormData(e.currentTarget).get('code') ?? '').replace(/\D/g, '')
     setBusy(true)
     setError('')
-    const { error } = await browserDb().auth.verifyOtp({ email, token, type: 'email' })
+    const { error } = await authClient.signIn.emailOtp({ email, otp: token })
     if (error) {
       setBusy(false)
       return setError(l.error)

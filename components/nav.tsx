@@ -16,23 +16,21 @@ import {
   UserIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { browserDb } from '@/lib/supabase-browser'
 import { cn } from '@/lib/utils'
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 
 type Labels = Record<
-  'search' | 'requests' | 'offers' | 'chats' | 'impact' | 'me' | 'admin' | 'rules' | 'alerts' | 'tagline' | 'more',
+  'search' | 'requests' | 'offers' | 'chats' | 'impact' | 'me' | 'admin' | 'rules' | 'alerts' | 'tagline' | 'more' | 'new_message',
   string
 >
 
 export function Nav(props: {
-  uid: string
   isAdmin: boolean
   labels: Labels
   initialAlerts: number
   initialUnread: string[]
 }) {
-  const { uid, isAdmin, labels: l } = props
+  const { isAdmin, labels: l } = props
   const pathname = usePathname()
   const router = useRouter()
   const [alerts, setAlerts] = useState(props.initialAlerts)
@@ -49,31 +47,35 @@ export function Nav(props: {
     if (pathname === '/alerts') setAlerts(0)
   }, [pathname])
 
-  // Live: new alerts and messages arrive here (RLS sends only this person's rows).
+  // Near-live: every 20 seconds while the tab is visible, fetch the alert count and unread chats,
+  // and show new alerts as toasts. The first check only sets the baseline.
+  const lastAlert = useRef<number | null>(null)
+  const knownUnread = useRef(new Set(props.initialUnread))
   useEffect(() => {
-    const sb = browserDb()
-    const channel = sb
-      .channel(`me:${uid}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` },
-        ({ new: n }) => {
-          setAlerts((a) => a + 1)
-          toast(n.body, { action: { label: l.alerts, onClick: () => router.push(n.link) } })
-        },
-      )
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, ({ new: m }) => {
-        if (m.sender_id === uid || path.current === `/chats/${m.connection_id}`) return
-        setUnread((s) => new Set(s).add(m.connection_id))
-        toast(m.kind === 'text' ? m.body : l.chats, {
-          action: { label: l.chats, onClick: () => router.push(`/chats/${m.connection_id}`) },
-        })
-      })
-      .subscribe()
-    return () => {
-      sb.removeChannel(channel)
+    async function pulse() {
+      if (document.visibilityState !== 'visible') return
+      const res = await fetch(`/api/pulse?after=${lastAlert.current ?? 0}`, { cache: 'no-store' })
+      if (!res.ok) return
+      const d: { alerts: number; last: number; unread: string[]; fresh: { id: number; body: string; link: string }[] } = await res.json()
+      if (lastAlert.current !== null)
+        for (const n of d.fresh) toast(n.body, { action: { label: l.alerts, onClick: () => router.push(n.link) } })
+      lastAlert.current = d.last
+      setAlerts(path.current === '/alerts' ? 0 : d.alerts)
+      const open = path.current.match(/^\/chats\/([^/]+)/)?.[1]
+      const unreadNow = d.unread.filter((id) => id !== open)
+      const fresh = unreadNow.filter((id) => !knownUnread.current.has(id))
+      if (fresh.length) toast(l.new_message, { action: { label: l.chats, onClick: () => router.push(`/chats/${fresh[0]}`) } })
+      knownUnread.current = new Set(unreadNow)
+      setUnread(new Set(unreadNow))
     }
-  }, [uid, router, l.alerts, l.chats])
+    pulse()
+    const timer = setInterval(pulse, 20_000)
+    document.addEventListener('visibilitychange', pulse)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', pulse)
+    }
+  }, [router, l.alerts, l.chats, l.new_message])
 
   const items = [
     { href: '/', label: l.search, icon: SearchIcon, tab: true },

@@ -1,0 +1,85 @@
+// Checks the rules the database enforces. Runs in one transaction and rolls back.
+// node --env-file=.env.local scripts/check-db.mjs
+import assert from 'node:assert/strict'
+import pg from 'pg'
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
+await db.connect()
+const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]
+const throws = async (name, sql, p, re) => {
+  await db.query('savepoint s')
+  await assert.rejects(db.query(sql, p), re, name)
+  await db.query('rollback to savepoint s')
+}
+let n = 0
+const ok = (name) => console.log(`ok ${++n} - ${name}`)
+
+await db.query('begin')
+try {
+  const A = '00000000-0000-0000-0000-00000000000a'
+  const B = '00000000-0000-0000-0000-00000000000b'
+  const user = (id, email) =>
+    db.query(`insert into "user" (id, name, email, "emailVerified") values ($1, '', $2, true)`, [id, email])
+  await user(A, 'a@tsbi.in')
+  await user(B, 'b@tsbi.in')
+
+  await throws('outside email', `insert into "user" (name, email, "emailVerified") values ('', 'x@gmail.com', true)`, [], /Only TSBI/)
+  await throws('lookalike', `insert into "user" (name, email, "emailVerified") values ('', 'x@tsbi.in.example.com', true)`, [], /Only TSBI/)
+  ok('only @tsbi.in can sign up')
+  assert.equal((await one('select count(*)::int c from profiles where id = any($1)', [[A, B]])).c, 2)
+  ok('sign-up creates a profile')
+  await throws('move to gmail', `update "user" set email = 'a@gmail.com' where id = $1`, [A], /Only TSBI/)
+  await db.query(`update "user" set email = 'A.New@tsbi.in' where id = $1`, [A])
+  assert.equal((await one('select email from profiles where id = $1', [A])).email, 'a.new@tsbi.in')
+  ok('email can only move to another TSBI address, and the profile follows')
+
+  await throws('family without consent',
+    `insert into listings (owner_id, kind, title, category) values ($1, 'family', 'Mum''s silver', 'jewellery')`, [A], /check/)
+  const L = (await one(
+    `insert into listings (owner_id, kind, title, category, description, city, consent_confirmed, created_at)
+     values ($1, 'family', 'Family silver jewellery', 'jewellery', 'anklets and toe rings', 'Ahmedabad', true, '2026-12-01') returning id`, [A])).id
+  ok("someone else's business needs consent")
+
+  const hits = async (q, city = null) =>
+    (await db.query(`select id from search_all($1, null, $2) where kind = 'listing'`, [q, city])).rows.map((r) => r.id)
+  assert.ok((await hits('anklet')).includes(L))
+  assert.ok((await hits('silver', 'ahmedabad')).includes(L))
+  assert.ok(!(await hits('silver', 'Mumbai')).includes(L))
+  ok('keyword search with city filter')
+
+  const C = (await one(
+    `insert into connections (asker_id, helper_id, listing_id, category) values ($1, $2, $3, 'jewellery') returning id`, [B, A, L])).id
+  await db.query(`insert into messages (connection_id, sender_id, body) values ($1, $2, 'Hello')`, [C, B])
+  assert.equal((await one('select unread from my_chats($1)', [A])).unread, true)
+  assert.equal((await one('select unread from my_chats($1)', [B])).unread, false)
+  ok('my_chats marks unread for the receiver only')
+
+  await db.query(`update connections set status = 'closed_won', value_inr = 20000, recommend = true, testimonial = 'Lovely work' where id = $1`, [C])
+  assert.ok((await one('select closed_at from connections where id = $1', [C])).closed_at)
+  ok('closing a deal stamps closed_at')
+
+  const impact = (await one('select impact_summary() j')).j
+  assert.ok(impact.totals.deals >= 1 && impact.totals.value_inr >= 20000)
+  const rec = (await one('select listing_recommendations($1) j', [L])).j
+  assert.equal(rec.used_by, 1)
+  assert.ok(!JSON.stringify(rec).includes('20000'))
+  ok('impact totals count the deal; recommendations never show ₹')
+
+  const badges = (await one('select user_badges($1) b', [A])).b
+  assert.ok(badges.includes('first_deal') && badges.includes('early_bird'))
+  ok('badges: first deal, early bird')
+
+  await db.query(`update connections set status = 'talking' where id = $1`, [C])
+  assert.equal((await one('select closed_at from connections where id = $1', [C])).closed_at, null)
+  ok('reopening clears closed_at')
+
+  await db.query('delete from "user" where id = $1', [A])
+  assert.equal((await one('select count(*)::int c from listings where id = $1', [L])).c, 0)
+  assert.equal((await one('select helper_id from connections where id = $1', [C])).helper_id, null)
+  ok('deleting an account removes listings and keeps the deal without the name')
+
+  console.log(`\nAll ${n} checks passed.`)
+} finally {
+  await db.query('rollback')
+  await db.end()
+}

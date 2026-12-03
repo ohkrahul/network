@@ -1,5 +1,6 @@
 import Link from 'next/link'
-import { me, namesFor } from '@/lib/supabase'
+import { me, namesFor } from '@/lib/session'
+import { sql } from '@/lib/db'
 import { t, type Key } from '@/lib/i18n'
 import { Badge } from '@/components/ui/badge'
 
@@ -16,17 +17,16 @@ type Chat = {
 }
 
 export default async function ChatsPage() {
-  const { supabase, lang } = await me()
-  const { data } = await supabase.rpc('my_chats')
-  const chats = (data ?? []) as Chat[]
+  const { uid, lang } = await me()
+  const chats = await sql<Chat>`select * from my_chats(${uid})`
   const listingIds = chats.map((c) => c.listing_id).filter(Boolean) as string[]
   const requestIds = chats.map((c) => c.request_id).filter(Boolean) as string[]
-  const [names, { data: ls }, { data: rs }] = await Promise.all([
+  const [names, about] = await Promise.all([
     namesFor(chats.map((c) => c.other_id)),
-    listingIds.length ? supabase.from('listings').select('id, title').in('id', listingIds) : Promise.resolve({ data: [] }),
-    requestIds.length ? supabase.from('requests').select('id, title').in('id', requestIds) : Promise.resolve({ data: [] }),
+    sql<{ id: string; title: string }>`select id, title from listings where id = any(${listingIds}::uuid[])
+      union all select id, title from requests where id = any(${requestIds}::uuid[])`,
   ])
-  const titles = Object.fromEntries([...(ls ?? []), ...(rs ?? [])].map((x) => [x.id, x.title]))
+  const titles = Object.fromEntries(about.map((x) => [x.id, x.title]))
 
   return (
     <div className="max-w-3xl">

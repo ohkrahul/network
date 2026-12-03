@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { BadgeCheckIcon, MapPinIcon, PencilIcon, TagIcon } from 'lucide-react'
-import { me, signed } from '@/lib/supabase'
+import { me } from '@/lib/session'
+import { sql } from '@/lib/db'
+import { media } from '@/lib/media'
 import { t, type Key } from '@/lib/i18n'
 import { deleteListing } from '@/app/actions'
 import { ListingActions } from '@/components/listing-actions'
@@ -12,20 +14,22 @@ import { Button } from '@/components/ui/button'
 type Recs = { used_by: number; recs: { asker_id: string; name: string; testimonial: string | null; at: string }[] }
 
 export default async function ListingPage(props: PageProps<'/l/[id]'>) {
-  const { supabase, uid, lang } = await me()
+  const { uid, profile, lang } = await me()
   const { id } = await props.params
-  const { data: l } = await supabase.from('listings').select('*').eq('id', id).maybeSingle()
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
+  // Hidden listings are visible only to their owner and admins.
+  const [l] = await sql`select id, owner_id, kind, title, category, description, city, offer, photos, checked, is_active
+    from listings where id = ${id} and (is_active or owner_id = ${uid} or ${profile.is_admin})`
   if (!l) notFound()
 
-  const [{ data: owner }, { data: cat }, { data: recs }, { data: badges }, { count: saved }, photos] = await Promise.all([
-    supabase.from('profiles').select('id, name, department, whatsapp').eq('id', l.owner_id).single(),
-    supabase.from('categories').select('name, name_hi').eq('slug', l.category).single(),
-    supabase.rpc('listing_recommendations', { lid: id }),
-    supabase.rpc('user_badges', { uid: l.owner_id }),
-    supabase.from('saves').select('listing_id', { count: 'exact', head: true }).eq('listing_id', id),
-    signed('listing-photos', l.photos),
+  const [[owner], [cat], [{ r }], [{ badges }], [{ saved }]] = await Promise.all([
+    sql`select id, name, department, whatsapp from profiles where id = ${l.owner_id}`,
+    sql`select name, name_hi from categories where slug = ${l.category}`,
+    sql<{ r: Recs }>`select listing_recommendations(${id}) as r`,
+    sql<{ badges: string[] }>`select user_badges(${l.owner_id}) as badges`,
+    sql<{ saved: number }>`select count(*) as saved from saves where listing_id = ${id} and user_id = ${uid}`,
   ])
-  const r = (recs ?? { used_by: 0, recs: [] }) as Recs
+  const photos = media(l.photos)
   const mine = l.owner_id === uid
 
   return (
@@ -33,10 +37,12 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
       {l.photos.length > 0 && (
         <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0">
           {l.photos.map((p: string) =>
-            photos[p] ? (
+            !photos[p] ? null : p.startsWith('video/') ? (
+              <video key={p} src={photos[p]} controls preload="metadata" playsInline className="aspect-4/3 w-4/5 shrink-0 snap-start rounded-lg bg-foreground object-cover sm:w-full" />
+            ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img key={p} src={photos[p]} alt="" className="aspect-4/3 w-4/5 shrink-0 snap-start rounded-lg object-cover sm:w-full" />
-            ) : null,
+            ),
           )}
         </div>
       )}

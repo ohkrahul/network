@@ -1,5 +1,6 @@
 import Link from 'next/link'
-import { daysAgo, me } from '@/lib/supabase'
+import { daysAgo, me } from '@/lib/session'
+import { sql } from '@/lib/db'
 import { t } from '@/lib/i18n'
 import { Nav } from '@/components/nav'
 
@@ -8,12 +9,12 @@ import { Nav } from '@/components/nav'
 export const instant = false
 
 export default async function AppLayout({ children }: LayoutProps<'/'>) {
-  const { supabase, uid, profile, lang } = await me()
-  const [{ count: alerts }, { data }] = await Promise.all([
-    supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null),
-    supabase.rpc('my_chats'),
+  const { uid, profile, lang } = await me()
+  const [[{ alerts }], chats] = await Promise.all([
+    sql<{ alerts: number }>`select count(*) as alerts from notifications where user_id = ${uid} and read_at is null`,
+    sql<{ id: string; status: string; created_at: string; updated_at: string; unread: boolean }>`
+      select id, status, created_at, updated_at, unread from my_chats(${uid})`,
   ])
-  const chats = (data ?? []) as { id: string; status: string; created_at: string; updated_at: string; unread: boolean }[]
   const weekAgo = Date.parse(await daysAgo(7))
   const stale = chats.filter(
     (c) =>
@@ -34,12 +35,12 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
     alerts: t(lang, 'alerts'),
     tagline: t(lang, 'tagline'),
     more: t(lang, 'nav_more'),
+    new_message: t(lang, 'new_message'),
   }
 
   return (
     <div lang={lang} className="lg:grid lg:min-h-dvh lg:grid-cols-[15rem_1fr]">
       <Nav
-        uid={uid}
         isAdmin={profile.is_admin}
         labels={labels}
         initialAlerts={alerts ?? 0}

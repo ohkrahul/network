@@ -1,4 +1,5 @@
-import { me } from '@/lib/supabase'
+import { me } from '@/lib/session'
+import { sql } from '@/lib/db'
 import { inr, t, type Key, type Lang } from '@/lib/i18n'
 
 type Summary = {
@@ -15,9 +16,8 @@ const C2 = 'var(--chart-2)'
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })
 
 export default async function ImpactPage() {
-  const { supabase, lang } = await me()
-  const { data } = await supabase.rpc('impact_summary')
-  const s = data as Summary
+  const { lang } = await me()
+  const [{ s }] = await sql<{ s: Summary }>`select impact_summary() as s`
   const months = s.monthly.slice(-12)
   const counts: [Key, number][] = [
     ['t_people_listed', s.totals.people_listed],

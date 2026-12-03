@@ -67,4 +67,3 @@ export function ListingRow({
   )
 }
 
-export const LISTING_COLUMNS = 'id, title, kind, city, offer, checked, photos, owner_id, is_active'

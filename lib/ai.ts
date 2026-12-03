@@ -7,7 +7,9 @@ const EMBED_MODEL = 'openai/text-embedding-3-small'
 const TEXT_MODEL = 'anthropic/claude-haiku-5.5'
 
 /** AI is optional: without gateway credentials the app falls back to keyword search. */
-export const aiEnabled = () => Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN)
+// Off unless AI_ENABLED=1: the AI Gateway refuses calls until the Vercel team has a card on file,
+// and a failing call would slow every search. Turn it on once billing is set up.
+export const aiEnabled = () => process.env.AI_ENABLED === '1'
 
 /** Embedding as a pgvector literal, or null when AI is off or fails. Only post text is sent. */
 export async function embedText(text: string): Promise<string | null> {

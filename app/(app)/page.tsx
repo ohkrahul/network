@@ -1,10 +1,12 @@
 import Link from 'next/link'
 import { MessageCircleQuestionIcon, ReplyIcon, SearchIcon } from 'lucide-react'
-import { daysAgo, me, namesFor, signed } from '@/lib/supabase'
+import { daysAgo, me, namesFor } from '@/lib/session'
+import { sql } from '@/lib/db'
+import { thumbs as thumbUrls } from '@/lib/media'
 import { embedText } from '@/lib/ai'
 import { t, type Lang } from '@/lib/i18n'
-import { ListingRow, LISTING_COLUMNS, type ListingLite } from '@/components/listing-row'
-import { RequestRow, REQUEST_COLUMNS, type RequestLite } from '@/components/request-row'
+import { ListingRow, type ListingLite } from '@/components/listing-row'
+import { RequestRow, type RequestLite } from '@/components/request-row'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -12,19 +14,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 type Hit = { kind: string; id: string; title: string; snippet: string; category: string; city: string; parent_id: string | null }
 
 export default async function Home(props: PageProps<'/'>) {
-  const { supabase, lang } = await me()
+  const { lang } = await me()
   const sp = await props.searchParams
   const q = typeof sp.q === 'string' ? sp.q.trim().slice(0, 200) : ''
   const city = typeof sp.city === 'string' ? sp.city.trim().slice(0, 60) : ''
   const cat = typeof sp.cat === 'string' ? sp.cat : ''
 
-  const [{ data: categories }, { data: cityRows }] = await Promise.all([
-    supabase.from('categories').select('slug, name, name_hi').order('name'),
-    supabase.from('listings').select('city').eq('is_active', true).neq('city', '').limit(500),
+  const [categories, cityRows] = await Promise.all([
+    sql<{ slug: string; name: string; name_hi: string }>`select slug, name, name_hi from categories order by name`,
+    sql<{ city: string }>`select distinct city from listings where is_active and city <> '' order by city limit 500`,
   ])
-  const cities = [...new Set((cityRows ?? []).map((r) => r.city))].sort()
+  const cities = cityRows.map((r) => r.city)
   const catName = (slug: string) => {
-    const c = categories?.find((x) => x.slug === slug)
+    const c = categories.find((x) => x.slug === slug)
     return c ? (lang === 'hi' ? c.name_hi : c.name) : slug
   }
 
@@ -73,7 +75,7 @@ export default async function Home(props: PageProps<'/'>) {
               {t(lang, 'browse_categories')}
             </h2>
             <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              {(categories ?? []).map((c) => (
+              {categories.map((c) => (
                 <li key={c.slug}>
                   <Link
                     href={`/?cat=${c.slug}`}
@@ -93,21 +95,18 @@ export default async function Home(props: PageProps<'/'>) {
 }
 
 async function Results({ q, city, lang, catName }: { q: string; city: string; lang: Lang; catName: (s: string) => string }) {
-  const { supabase } = await me()
   const q_embedding = await embedText(q)
-  const { data } = await supabase.rpc('search_all', { q, q_embedding, city_filter: city || null })
-  const hits = (data ?? []) as Hit[]
+  const hits = await sql<Hit>`select * from search_all(${q}, ${q_embedding}::vector, ${city || null})`
   const listingIds = hits.filter((h) => h.kind === 'listing').map((h) => h.id)
-  const { data: rows } = listingIds.length
-    ? await supabase.from('listings').select(LISTING_COLUMNS).in('id', listingIds)
-    : { data: [] }
-  const byId = new Map((rows ?? []).map((r) => [r.id, r as ListingLite]))
+  const rows = listingIds.length
+    ? await sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active
+        from listings where id = any(${listingIds}::uuid[])`
+    : []
+  const byId = new Map(rows.map((r) => [r.id, r]))
   const listings = listingIds.map((id) => byId.get(id)).filter(Boolean) as ListingLite[]
   const others = hits.filter((h) => h.kind !== 'listing')
-  const [names, thumbs] = await Promise.all([
-    namesFor(listings.map((l) => l.owner_id)),
-    signed('listing-photos', listings.map((l) => l.photos[0]).filter(Boolean)),
-  ])
+  const names = await namesFor(listings.map((l) => l.owner_id))
+  const thumbs = thumbUrls(listings.map((l) => l.photos[0]))
 
   if (!hits.length) {
     return (
@@ -173,31 +172,15 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
 }
 
 async function CategoryView({ cat, lang, title }: { cat: string; lang: Lang; title: string }) {
-  const { supabase } = await me()
-  const [{ data: listings }, { data: requests }] = await Promise.all([
-    supabase
-      .from('listings')
-      .select(LISTING_COLUMNS)
-      .eq('category', cat)
-      .eq('is_active', true)
-      .order('checked', { ascending: false })
-      .order('updated_at', { ascending: false })
-      .limit(100),
-    supabase
-      .from('requests')
-      .select(REQUEST_COLUMNS)
-      .eq('category', cat)
-      .neq('status', 'closed')
-      .gt('created_at', await daysAgo(30))
-      .order('created_at', { ascending: false })
-      .limit(20),
+  const since = await daysAgo(30)
+  const [ls, rs] = await Promise.all([
+    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings
+      where category = ${cat} and is_active order by checked desc, updated_at desc limit 100`,
+    sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
+      where category = ${cat} and status <> 'closed' and created_at > ${since} order by created_at desc limit 20`,
   ])
-  const ls = (listings ?? []) as ListingLite[]
-  const rs = (requests ?? []) as RequestLite[]
-  const [names, thumbs] = await Promise.all([
-    namesFor([...ls.map((l) => l.owner_id), ...rs.map((r) => r.requester_id)]),
-    signed('listing-photos', ls.map((l) => l.photos[0]).filter(Boolean)),
-  ])
+  const names = await namesFor([...ls.map((l) => l.owner_id), ...rs.map((r) => r.requester_id)])
+  const thumbs = thumbUrls(ls.map((l) => l.photos[0]))
   return (
     <div className="space-y-8">
       <div className="flex items-baseline justify-between gap-4">
@@ -233,24 +216,15 @@ async function CategoryView({ cat, lang, title }: { cat: string; lang: Lang; tit
 }
 
 async function Landing({ lang }: { lang: Lang }) {
-  const { supabase } = await me()
-  const [{ data: urgent }, { data: recent }] = await Promise.all([
-    supabase
-      .from('requests')
-      .select(REQUEST_COLUMNS)
-      .eq('urgency', 'today')
-      .eq('status', 'open')
-      .gt('created_at', await daysAgo(3))
-      .order('created_at', { ascending: false })
-      .limit(5),
-    supabase.from('listings').select(LISTING_COLUMNS).eq('is_active', true).order('created_at', { ascending: false }).limit(8),
+  const since = await daysAgo(3)
+  const [rs, ls] = await Promise.all([
+    sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
+      where urgency = 'today' and status = 'open' and created_at > ${since} order by created_at desc limit 5`,
+    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings
+      where is_active order by created_at desc limit 8`,
   ])
-  const rs = (urgent ?? []) as RequestLite[]
-  const ls = (recent ?? []) as ListingLite[]
-  const [names, thumbs] = await Promise.all([
-    namesFor([...ls.map((l) => l.owner_id), ...rs.map((r) => r.requester_id)]),
-    signed('listing-photos', ls.map((l) => l.photos[0]).filter(Boolean)),
-  ])
+  const names = await namesFor([...ls.map((l) => l.owner_id), ...rs.map((r) => r.requester_id)])
+  const thumbs = thumbUrls(ls.map((l) => l.photos[0]))
   return (
     <div className="grid gap-10 lg:grid-cols-2">
       <section aria-labelledby="urgent">

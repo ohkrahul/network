@@ -1,4 +1,4 @@
-import { me } from '@/lib/supabase'
+import { me } from '@/lib/session'
 
 // HR signs off this wording (and the consent text) before launch.
 const RULES = {

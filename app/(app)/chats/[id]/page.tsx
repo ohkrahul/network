@@ -1,32 +1,33 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { LockIcon } from 'lucide-react'
-import { me, signed } from '@/lib/supabase'
+import { me } from '@/lib/session'
+import { sql } from '@/lib/db'
+import { media } from '@/lib/media'
 import { t, type Key } from '@/lib/i18n'
 import { Thread, type Message } from './thread'
 import { Outcome, ReportDialog } from './outcome'
 
 export default async function ChatPage(props: PageProps<'/chats/[id]'>) {
-  const { supabase, uid, lang } = await me()
+  const { uid, lang } = await me()
   const { id } = await props.params
-  const { data: c } = await supabase.from('connections').select('*').eq('id', id).maybeSingle()
-  // Admins can see a connection's status, but the chat itself is only for the two people in it.
-  if (!c || ![c.asker_id, c.helper_id].includes(uid)) notFound()
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
+  // Admins can see a connection's status on /admin, but the chat itself is only for the two people in it.
+  const [c] = await sql`select * from connections where id = ${id} and ${uid} in (asker_id, helper_id)`
+  if (!c) notFound()
 
-  const otherId = c.asker_id === uid ? c.helper_id : c.asker_id
-  const [{ data: messages }, { data: other }, { data: about }] = await Promise.all([
-    supabase.from('messages').select('*').eq('connection_id', id).order('created_at').limit(500),
-    otherId
-      ? supabase.from('profiles').select('id, name, department, whatsapp').eq('id', otherId).single()
-      : Promise.resolve({ data: null }),
+  const otherId: string | null = c.asker_id === uid ? c.helper_id : c.asker_id
+  const [msgs, [other], [about]] = await Promise.all([
+    sql<Message>`select id, connection_id, sender_id, kind, body, quote_amount_inr, quote_timeline, quote_accepted_at, attachment_path, created_at
+      from (select * from messages where connection_id = ${id} order by id desc limit 500) m order by id`,
+    otherId ? sql`select id, name, department, whatsapp from profiles where id = ${otherId}` : Promise.resolve([]),
     c.listing_id
-      ? supabase.from('listings').select('id, title').eq('id', c.listing_id).maybeSingle()
+      ? sql`select id, title from listings where id = ${c.listing_id}`
       : c.request_id
-        ? supabase.from('requests').select('id, title').eq('id', c.request_id).maybeSingle()
-        : Promise.resolve({ data: null }),
+        ? sql`select id, title from requests where id = ${c.request_id}`
+        : Promise.resolve([]),
   ])
-  const msgs = (messages ?? []) as Message[]
-  const fileUrls = await signed('chat-files', msgs.filter((m) => m.attachment_path).map((m) => m.attachment_path!))
+  const fileUrls = media(msgs.map((m) => m.attachment_path!).filter(Boolean))
   const acceptedQuote = [...msgs].reverse().find((m) => m.kind === 'quote' && m.quote_accepted_at)
   const otherName = other?.name || t(lang, 'deleted_user')
   const wa = other?.whatsapp?.replace(/[^\d]/g, '').replace(/^(?=\d{10}$)/, '91')
@@ -80,6 +81,7 @@ export default async function ChatPage(props: PageProps<'/chats/[id]'>) {
           </div>
         </div>
         <Outcome
+          key={acceptedQuote?.id ?? 'no-quote'}
           connectionId={id}
           status={c.status}
           iAmAsker={c.asker_id === uid}

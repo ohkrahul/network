@@ -1,4 +1,4 @@
-import { cookieLang } from '@/lib/supabase'
+import { cookieLang } from '@/lib/session'
 import { t } from '@/lib/i18n'
 import { LoginForm } from './form'
 

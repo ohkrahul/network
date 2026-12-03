@@ -1,30 +1,33 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { DownloadIcon } from 'lucide-react'
-import { daysAgo, me, namesFor } from '@/lib/supabase'
+import { daysAgo, me, namesFor } from '@/lib/session'
+import { sql } from '@/lib/db'
 import { removeContent, setChecked } from '@/app/actions'
 import { Button } from '@/components/ui/button'
 
 // The concierge's weekly queue. English only: one or two people use it.
 export default async function AdminPage() {
-  const { supabase, profile } = await me()
+  const { uid, profile } = await me()
   if (!profile.is_admin) notFound()
 
   const [twoDays, twoWeeks] = [await daysAgo(2), await daysAgo(14)]
-  const [{ data: unchecked }, { data: open }, { data: stale }, { data: reports }] = await Promise.all([
-    supabase.from('listings').select('id, title, owner_id, kind, created_at').eq('checked', false).eq('is_active', true).order('created_at').limit(50),
-    supabase.from('requests').select('id, title, requester_id, created_at, replies(count)').eq('status', 'open').lt('created_at', twoDays).order('created_at').limit(50),
-    supabase.from('connections').select('id, asker_id, helper_id, category, status, created_at, updated_at').in('status', ['introduced', 'talking']).lt('updated_at', twoWeeks).order('updated_at').limit(50),
-    supabase.from('notifications').select('id, body, created_at, read_at').eq('kind', 'report').order('created_at', { ascending: false }).limit(20),
+  const [unchecked, unanswered, stale, reports] = await Promise.all([
+    sql`select id, title, owner_id, kind, created_at from listings where not checked and is_active order by created_at limit 50`,
+    sql`select r.id, r.title, r.requester_id, r.created_at from requests r
+      where r.status = 'open' and r.created_at < ${twoDays} and not exists (select 1 from replies x where x.request_id = r.id)
+      order by r.created_at limit 50`,
+    sql`select id, asker_id, helper_id, category, status, created_at, updated_at from connections
+      where status in ('introduced', 'talking') and updated_at < ${twoWeeks} order by updated_at limit 50`,
+    sql`select id, body, created_at, read_at from notifications where user_id = ${uid} and kind = 'report' order by id desc limit 20`,
   ])
-  const unanswered = (open ?? []).filter((r) => !(r.replies as unknown as { count: number }[])?.[0]?.count)
   const people = await namesFor([
-    ...(unchecked ?? []).map((x) => x.owner_id),
+    ...unchecked.map((x) => x.owner_id),
     ...unanswered.map((x) => x.requester_id),
-    ...(stale ?? []).flatMap((x) => [x.asker_id, x.helper_id]),
+    ...stale.flatMap((x) => [x.asker_id, x.helper_id]),
   ])
-  const { data: emails } = await supabase.from('profiles').select('id, email').in('id', Object.keys(people))
-  const email = Object.fromEntries((emails ?? []).map((e) => [e.id, e.email]))
+  const emails = await sql<{ id: string; email: string }>`select id, email from profiles where id = any(${Object.keys(people)}::uuid[])`
+  const email = Object.fromEntries(emails.map((e) => [e.id, e.email]))
   const who = (id: string | null) => (id ? `${people[id]?.name || 'Someone'} (${email[id] ?? ''})` : 'Former colleague')
   const date = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
 
@@ -51,7 +54,7 @@ export default async function AdminPage() {
       </header>
 
       <Block title="Reports" hint="Sent from chats. You can't read chats: contact the person who reported.">
-        {reports?.length ? (
+        {reports.length ? (
           <ul className="divide-y rounded-xl border">
             {reports.map((r) => (
               <li key={r.id} className="px-4 py-3">
@@ -92,7 +95,7 @@ export default async function AdminPage() {
       </Block>
 
       <Block title="Listings to check" hint="Give the Checked badge once you've confirmed the listing is genuine and the details are right.">
-        {unchecked?.length ? (
+        {unchecked.length ? (
           <ul className="divide-y rounded-xl border">
             {unchecked.map((l) => (
               <li key={l.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -121,7 +124,7 @@ export default async function AdminPage() {
       </Block>
 
       <Block title="Connections to nudge" hint="No update for 14 days. Ask either person how it went (they can update it from the chat).">
-        {stale?.length ? (
+        {stale.length ? (
           <ul className="divide-y rounded-xl border">
             {stale.map((c) => (
               <li key={c.id} className="px-4 py-3">

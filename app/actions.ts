@@ -1,13 +1,18 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { after } from 'next/server'
-import { adminDb, me } from '@/lib/supabase'
+import { auth } from '@/lib/auth'
+import { sql } from '@/lib/db'
+import { me } from '@/lib/session'
+import { deleteFolder, deleteMedia, mediaEnabled, uploadTicket } from '@/lib/media'
 import { draftDescription, embedText, suggestCategory } from '@/lib/ai'
 import { notify } from '@/lib/notify'
 import { t } from '@/lib/i18n'
+
+// Every query here runs on the server as the app; who may do what is checked in the WHERE clauses.
 
 export type Result = { ok: boolean; error?: string } | null
 
@@ -18,6 +23,7 @@ const rupees = (f: FormData, k: string) => {
 }
 const KINDS = ['business', 'family', 'connect', 'expertise']
 const URGENCY = ['today', 'week', 'anytime']
+const UUID = /^[0-9a-f-]{36}$/i
 
 async function setLangCookie(lang: string) {
   ;(await cookies()).set('lang', lang === 'hi' ? 'hi' : 'en', { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' })
@@ -26,17 +32,14 @@ async function setLangCookie(lang: string) {
 // ───────────── profile ─────────────
 
 export async function saveProfile(_: Result, f: FormData): Promise<Result> {
-  const { supabase, uid, lang: current } = await me({ allowIncomplete: true })
+  const { uid, lang: current } = await me({ allowIncomplete: true })
   const name = str(f, 'name', 80)
   const whatsapp = str(f, 'whatsapp', 20) || null
   const lang = str(f, 'lang') === 'hi' ? 'hi' : 'en'
   if (name.length < 2) return { ok: false, error: t(current, 'name') }
   if (whatsapp && !/^\+?[0-9 ]{8,16}$/.test(whatsapp)) return { ok: false, error: t(current, 'whatsapp') }
-  const { error } = await supabase
-    .from('profiles')
-    .update({ name, department: str(f, 'department', 80), whatsapp, lang })
-    .eq('id', uid)
-  if (error) return { ok: false, error: t(current, 'error_generic') }
+  await sql`update profiles set name = ${name}, department = ${str(f, 'department', 80)}, whatsapp = ${whatsapp}, lang = ${lang}
+    where id = ${uid}`
   await setLangCookie(lang)
   revalidatePath('/', 'layout')
   const next = str(f, 'next')
@@ -45,41 +48,49 @@ export async function saveProfile(_: Result, f: FormData): Promise<Result> {
 }
 
 export async function setLang(lang: 'en' | 'hi') {
-  const { supabase, uid } = await me()
-  await supabase.from('profiles').update({ lang }).eq('id', uid)
+  const { uid } = await me()
+  await sql`update profiles set lang = ${lang === 'hi' ? 'hi' : 'en'} where id = ${uid}`
   await setLangCookie(lang)
   revalidatePath('/', 'layout')
 }
 
 export async function setPref(key: 'digest_opt_out' | 'show_on_leaderboard', value: boolean) {
-  const { supabase, uid } = await me()
-  await supabase.from('profiles').update({ [key]: value }).eq('id', uid)
+  const { uid } = await me()
+  if (key === 'digest_opt_out') await sql`update profiles set digest_opt_out = ${value} where id = ${uid}`
+  else if (key === 'show_on_leaderboard') await sql`update profiles set show_on_leaderboard = ${value} where id = ${uid}`
   revalidatePath('/me')
 }
 
 export async function signOut() {
-  const { supabase } = await me({ allowIncomplete: true })
-  await supabase.auth.signOut()
+  await auth.api.signOut({ headers: await headers() })
   redirect('/login')
 }
 
 export async function deleteAccount(_: Result, f: FormData): Promise<Result> {
-  const { supabase, uid, lang } = await me({ allowIncomplete: true })
+  const { uid, lang } = await me({ allowIncomplete: true })
   if (str(f, 'confirm') !== 'DELETE') return { ok: false, error: t(lang, 'delete_confirm') }
-  const admin = adminDb()
-  const { data: files } = await admin.storage.from('listing-photos').list(uid)
-  if (files?.length) await admin.storage.from('listing-photos').remove(files.map((x) => `${uid}/${x.name}`))
-  await supabase.auth.signOut()
-  // Cascades: profile, listings, requests, replies, saves, alerts. Connections keep their totals, names removed.
-  const { error } = await admin.auth.admin.deleteUser(uid)
-  if (error) return { ok: false, error: t(lang, 'error_generic') }
+  if (mediaEnabled()) await deleteFolder(`listings/${uid}`)
+  await auth.api.signOut({ headers: await headers() })
+  // Cascades: sessions, profile, listings, requests, replies, saves, alerts.
+  // Connections keep their totals with the name removed.
+  await sql`delete from "user" where id = ${uid}`
   redirect('/login')
+}
+
+// ───────────── media uploads (signed, straight from the browser to Cloudinary) ─────────────
+
+export async function mediaTicket(target: { chat?: string }) {
+  const { uid } = await me()
+  if (!mediaEnabled()) return null
+  if (!target.chat) return uploadTicket(`listings/${uid}`)
+  const [c] = await sql`select 1 from connections where id = ${target.chat} and ${uid} in (asker_id, helper_id)`
+  return c ? uploadTicket(`chats/${target.chat}`) : null
 }
 
 // ───────────── listings ─────────────
 
 export async function saveListing(_: Result, f: FormData): Promise<Result> {
-  const { supabase, uid, lang } = await me()
+  const { uid, lang } = await me()
   const id = str(f, 'id') || null
   const kind = str(f, 'kind')
   const title = str(f, 'title', 120)
@@ -87,9 +98,10 @@ export async function saveListing(_: Result, f: FormData): Promise<Result> {
   const offer = str(f, 'offer', 200) || null
   let photos: string[] = []
   try {
-    photos = JSON.parse(str(f, 'photos', 2000) || '[]')
+    photos = JSON.parse(str(f, 'photos', 4000) || '[]')
   } catch {}
-  photos = photos.filter((p) => typeof p === 'string' && p.startsWith(`${uid}/`)).slice(0, 3)
+  // Only files this person uploaded into their own folder.
+  photos = photos.filter((p) => typeof p === 'string' && /^(image|video)\/listings\//.test(p) && p.split('/')[2] === uid).slice(0, 3)
 
   if (!KINDS.includes(kind) || title.length < 3) return { ok: false, error: t(lang, 'f_title') }
   if (!id && f.get('rules') !== 'on') return { ok: false, error: t(lang, 'f_rules') }
@@ -97,30 +109,29 @@ export async function saveListing(_: Result, f: FormData): Promise<Result> {
   if ((kind === 'family' || kind === 'connect') && !consent) return { ok: false, error: t(lang, 'f_consent') }
 
   const embedding = await embedText(`${title}\n${description}\n${offer ?? ''}`)
-  const row = {
-    kind,
-    title,
-    category: str(f, 'category', 40),
-    description,
-    city: str(f, 'city', 60),
-    offer,
-    photos,
-    consent_confirmed: consent,
-    is_active: id ? f.get('is_active') === 'on' : true,
-    ...(embedding ? { embedding } : {}),
+  const [category, city] = [str(f, 'category', 40), str(f, 'city', 60)]
+  let saved: { id: string }[]
+  try {
+    saved = id
+      ? await sql`update listings set kind = ${kind}, title = ${title}, category = ${category}, description = ${description},
+            city = ${city}, offer = ${offer}, photos = ${photos}, consent_confirmed = ${consent},
+            is_active = ${f.get('is_active') === 'on'}, embedding = coalesce(${embedding}::vector, embedding)
+          where id = ${id} and owner_id = ${uid} returning id`
+      : await sql`insert into listings (owner_id, kind, title, category, description, city, offer, photos, consent_confirmed, embedding)
+          values (${uid}, ${kind}, ${title}, ${category}, ${description}, ${city}, ${offer}, ${photos}, ${consent}, ${embedding}::vector)
+          returning id`
+  } catch {
+    return { ok: false, error: t(lang, 'error_generic') }
   }
-  const { data, error } = id
-    ? await supabase.from('listings').update(row).eq('id', id).select('id').single()
-    : await supabase.from('listings').insert({ ...row, owner_id: uid }).select('id').single()
-  if (error || !data) return { ok: false, error: t(lang, 'error_generic') }
+  if (!saved[0]) return { ok: false, error: t(lang, 'error_generic') }
   revalidatePath('/me')
-  redirect(`/l/${data.id}`)
+  redirect(`/l/${saved[0].id}`)
 }
 
 export async function deleteListing(id: string) {
-  const { supabase } = await me()
-  const { data } = await supabase.from('listings').delete().eq('id', id).select('photos').single()
-  if (data?.photos?.length) await supabase.storage.from('listing-photos').remove(data.photos)
+  const { uid } = await me()
+  const [gone] = await sql<{ photos: string[] }>`delete from listings where id = ${id} and owner_id = ${uid} returning photos`
+  if (gone?.photos.length && mediaEnabled()) after(() => deleteMedia(gone.photos))
   revalidatePath('/me')
   redirect('/me')
 }
@@ -131,22 +142,21 @@ export async function draftDescriptionAction(input: { title: string; kind: strin
 }
 
 export async function suggestCategoryAction(text: string) {
-  const { supabase } = await me()
-  const { data } = await supabase.from('categories').select('slug, name')
-  return suggestCategory(text, data ?? [])
+  await me()
+  return suggestCategory(text, await sql<{ slug: string; name: string }>`select slug, name from categories`)
 }
 
 export async function toggleSave(listingId: string, save: boolean) {
-  const { supabase } = await me()
-  if (save) await supabase.from('saves').insert({ listing_id: listingId })
-  else await supabase.from('saves').delete().eq('listing_id', listingId)
+  const { uid } = await me()
+  if (save) await sql`insert into saves (user_id, listing_id) values (${uid}, ${listingId}) on conflict do nothing`
+  else await sql`delete from saves where user_id = ${uid} and listing_id = ${listingId}`
   revalidatePath('/me')
 }
 
 // ───────────── requests and public answers ─────────────
 
 export async function postRequest(_: Result, f: FormData): Promise<Result> {
-  const { supabase, uid, profile, lang } = await me()
+  const { uid, profile, lang } = await me()
   const title = str(f, 'title', 120)
   const details = str(f, 'details', 2000)
   const category = str(f, 'category', 40)
@@ -154,33 +164,22 @@ export async function postRequest(_: Result, f: FormData): Promise<Result> {
   if (title.length < 3 || !category) return { ok: false, error: t(lang, 'r_title') }
 
   const embedding = await embedText(`${title}\n${details}`)
-  const { data, error } = await supabase
-    .from('requests')
-    .insert({
-      requester_id: uid,
-      title,
-      details,
-      category,
-      city: str(f, 'city', 60),
-      urgency,
-      budget_inr: rupees(f, 'budget'),
-      ...(embedding ? { embedding } : {}),
-    })
-    .select('id')
-    .single()
-  if (error || !data) return { ok: false, error: t(lang, 'error_generic') }
+  let id: string
+  try {
+    ;[{ id }] = await sql`insert into requests (requester_id, title, details, category, city, urgency, budget_inr, embedding)
+      values (${uid}, ${title}, ${details}, ${category}, ${str(f, 'city', 60)}, ${urgency}, ${rupees(f, 'budget')}, ${embedding}::vector)
+      returning id`
+  } catch {
+    return { ok: false, error: t(lang, 'error_generic') }
+  }
 
   // Like Justdial's "Best Deal": everyone who lists in this category hears about it.
-  const { data: listers } = await supabase
-    .from('listings')
-    .select('owner_id')
-    .eq('category', category)
-    .eq('is_active', true)
-  const ids = (listers ?? []).map((l) => l.owner_id).filter((id) => id !== uid)
+  const listers = await sql<{ owner_id: string }>`
+    select distinct owner_id from listings where category = ${category} and is_active and owner_id <> ${uid}`
   after(() =>
     notify(
-      ids,
-      { kind: 'request', body: `${profile.name} needs: ${title}`, link: `/requests/${data.id}` },
+      listers.map((l) => l.owner_id),
+      { kind: 'request', body: `${profile.name} needs: ${title}`, link: `/requests/${id}` },
       {
         email: {
           subject: `${urgency === 'today' ? 'Needed today' : 'New request'}: ${title}`,
@@ -190,31 +189,28 @@ export async function postRequest(_: Result, f: FormData): Promise<Result> {
     ),
   )
   revalidatePath('/requests')
-  redirect(`/requests/${data.id}`)
+  redirect(`/requests/${id}`)
 }
 
 export async function closeRequest(id: string) {
-  const { supabase } = await me()
-  await supabase.from('requests').update({ status: 'closed' }).eq('id', id)
+  const { uid, profile } = await me()
+  await sql`update requests set status = 'closed' where id = ${id} and (requester_id = ${uid} or ${profile.is_admin})`
   revalidatePath(`/requests/${id}`)
 }
 
 export async function postReply(_: Result, f: FormData): Promise<Result> {
-  const { supabase, uid, profile, lang } = await me()
+  const { uid, profile, lang } = await me()
   const requestId = str(f, 'request_id')
   const body = str(f, 'body', 2000)
   if (!body) return { ok: false, error: t(lang, 'answer_ph') }
-  const { data: req } = await supabase.from('requests').select('requester_id, title').eq('id', requestId).single()
+  if (!UUID.test(requestId)) return { ok: false, error: t(lang, 'error_generic') }
+  const [req] = await sql`select requester_id, title from requests where id = ${requestId}`
   if (!req) return { ok: false, error: t(lang, 'error_generic') }
+  const listingId = str(f, 'listing_id')
+  const [own] = UUID.test(listingId) ? await sql`select id from listings where id = ${listingId} and owner_id = ${uid}` : []
   const embedding = await embedText(`${req.title}\n${body}`)
-  const { error } = await supabase.from('replies').insert({
-    request_id: requestId,
-    author_id: uid,
-    body,
-    listing_id: str(f, 'listing_id') || null,
-    ...(embedding ? { embedding } : {}),
-  })
-  if (error) return { ok: false, error: t(lang, 'error_generic') }
+  await sql`insert into replies (request_id, author_id, body, listing_id, embedding)
+    values (${requestId}, ${uid}, ${body}, ${own?.id ?? null}, ${embedding}::vector)`
   if (req.requester_id !== uid) {
     after(() =>
       notify(
@@ -231,57 +227,41 @@ export async function postReply(_: Result, f: FormData): Promise<Result> {
 // ───────────── chats (each one is a tracked connection) ─────────────
 
 /** Finds or creates the connection for a listing/request contact. Every contact path goes through here. */
-async function ensureConnection(input: {
-  listingId?: string
-  requestId?: string
-  helperId?: string
-}): Promise<string | undefined> {
-  const { supabase, uid, profile } = await me()
+async function ensureConnection(input: { listingId?: string; requestId?: string; helperId?: string }) {
+  const { uid, profile } = await me()
   let asker: string, helper: string, category: string, title: string
-  if (input.listingId) {
-    const { data: l } = await supabase.from('listings').select('owner_id, category, title').eq('id', input.listingId).single()
+  if (input.listingId && UUID.test(input.listingId)) {
+    const [l] = await sql`select owner_id, category, title from listings where id = ${input.listingId} and is_active`
     if (!l || l.owner_id === uid) return
     ;[asker, helper, category, title] = [uid, l.owner_id, l.category, l.title]
-  } else if (input.requestId) {
-    const { data: r } = await supabase.from('requests').select('requester_id, category, title').eq('id', input.requestId).single()
+  } else if (input.requestId && UUID.test(input.requestId)) {
+    const [r] = await sql`select requester_id, category, title from requests where id = ${input.requestId}`
     if (!r) return
     if (r.requester_id === uid) {
       // The asker replying privately to someone who answered in public.
-      if (!input.helperId || input.helperId === uid) return
+      if (!input.helperId || input.helperId === uid || !UUID.test(input.helperId)) return
+      const [answered] = await sql`select 1 from replies where request_id = ${input.requestId} and author_id = ${input.helperId}`
+      if (!answered) return
       ;[asker, helper, category, title] = [uid, input.helperId, r.category, r.title]
     } else [asker, helper, category, title] = [r.requester_id, uid, r.category, r.title]
   } else return
 
-  let q = supabase.from('connections').select('id').eq('asker_id', asker).eq('helper_id', helper)
-  q = input.listingId ? q.eq('listing_id', input.listingId) : q.is('listing_id', null)
-  q = input.requestId ? q.eq('request_id', input.requestId) : q.is('request_id', null)
-  const { data: existing } = await q.maybeSingle()
-  let id = existing?.id as string | undefined
+  const listingId = input.listingId ?? null
+  const requestId = input.requestId ?? null
+  const [existing] = await sql`select id from connections
+    where asker_id = ${asker} and helper_id = ${helper}
+      and listing_id is not distinct from ${listingId}::uuid and request_id is not distinct from ${requestId}::uuid`
+  if (existing) return existing.id as string
 
-  if (!id) {
-    const { data, error } = await supabase
-      .from('connections')
-      .insert({
-        asker_id: asker,
-        helper_id: helper,
-        category,
-        listing_id: input.listingId ?? null,
-        request_id: input.requestId ?? null,
-      })
-      .select('id')
-      .single()
-    if (error || !data) return
-    id = data.id as string
-    const other = uid === asker ? helper : asker
-    const body =
-      uid === asker ? `${profile.name} wants to talk about ${title}` : `${profile.name} can help with: ${title}`
-    const link = `/chats/${id}`
-    after(async () => {
-      if (input.requestId) await adminDb().from('requests').update({ status: 'matched' }).eq('id', input.requestId).eq('status', 'open')
-      await notify([other], { kind: 'chat', body, link }, { email: { subject: body, text: `${body}.\n\nReply in the chat.` } })
-    })
-  }
-  return id
+  const [{ id }] = await sql`insert into connections (asker_id, helper_id, category, listing_id, request_id)
+    values (${asker}, ${helper}, ${category}, ${listingId}, ${requestId}) returning id`
+  const other = uid === asker ? helper : asker
+  const body = uid === asker ? `${profile.name} wants to talk about ${title}` : `${profile.name} can help with: ${title}`
+  after(async () => {
+    if (requestId) await sql`update requests set status = 'matched' where id = ${requestId} and status = 'open'`
+    await notify([other], { kind: 'chat', body, link: `/chats/${id}` }, { email: { subject: body, text: `${body}.\n\nReply in the chat.` } })
+  })
+  return id as string
 }
 
 export async function startChat(input: { listingId?: string; requestId?: string; helperId?: string }) {
@@ -300,50 +280,36 @@ type Outgoing =
   | { kind: 'file'; path: string; body: string }
 
 export async function sendMessage(connectionId: string, m: Outgoing) {
-  const { supabase, uid, profile } = await me()
-  const { data: c } = await supabase
-    .from('connections')
-    .select('asker_id, helper_id, status, asker_read_at, helper_read_at')
-    .eq('id', connectionId)
-    .single()
-  if (!c || ![c.asker_id, c.helper_id].includes(uid)) return { ok: false }
+  const { uid, profile } = await me()
+  if (!UUID.test(connectionId)) return { ok: false }
+  const [c] = await sql`select asker_id, helper_id, status, asker_read_at, helper_read_at from connections
+    where id = ${connectionId} and ${uid} in (asker_id, helper_id)`
+  if (!c) return { ok: false }
   const iAmAsker = c.asker_id === uid
-  const other = iAmAsker ? c.helper_id : c.asker_id
+  const other: string | null = iAmAsker ? c.helper_id : c.asker_id
 
-  const row =
-    m.kind === 'text'
-      ? { body: m.body.trim().slice(0, 2000) }
-      : m.kind === 'quote'
-        ? {
-            body: (m.body ?? '').trim().slice(0, 2000),
-            quote_amount_inr: Math.max(0, Math.min(Math.round(m.amount), 2_000_000_000)),
-            quote_timeline: m.timeline.trim().slice(0, 100) || null,
-          }
-        : { body: m.body.slice(0, 200), attachment_path: m.path }
-  if (m.kind === 'text' && !row.body) return { ok: false }
-  if (m.kind === 'file' && !m.path.startsWith(`${connectionId}/`)) return { ok: false }
+  if (m.kind === 'text') {
+    const body = m.body.trim().slice(0, 2000)
+    if (!body) return { ok: false }
+    await sql`insert into messages (connection_id, sender_id, kind, body) values (${connectionId}, ${uid}, 'text', ${body})`
+  } else if (m.kind === 'quote') {
+    const amount = Math.max(0, Math.min(Math.round(m.amount), 2_000_000_000))
+    await sql`insert into messages (connection_id, sender_id, kind, body, quote_amount_inr, quote_timeline)
+      values (${connectionId}, ${uid}, 'quote', ${(m.body ?? '').trim().slice(0, 2000)}, ${amount}, ${m.timeline.trim().slice(0, 100) || null})`
+  } else {
+    // Only files uploaded into this chat's own folder.
+    if (!/^(image|video|raw)\/chats\//.test(m.path) || m.path.split('/')[2] !== connectionId) return { ok: false }
+    await sql`insert into messages (connection_id, sender_id, kind, body, attachment_path)
+      values (${connectionId}, ${uid}, 'file', ${m.body.slice(0, 200)}, ${m.path})`
+  }
 
-  const { error } = await supabase
-    .from('messages')
-    .insert({ connection_id: connectionId, sender_id: uid, kind: m.kind, ...row })
-  if (error) return { ok: false }
-
-  const now = new Date().toISOString()
-  const { data: recent } = await supabase
-    .from('messages')
-    .select('created_at, sender_id')
-    .eq('connection_id', connectionId)
-    .order('created_at', { ascending: false })
-    .limit(50)
-  const prev = recent?.[1]
-  const otherHasWritten = recent?.some((r) => r.sender_id === other)
-  await supabase
-    .from('connections')
-    .update({
-      [iAmAsker ? 'asker_read_at' : 'helper_read_at']: now,
-      ...(c.status === 'introduced' && otherHasWritten ? { status: 'talking' } : {}),
-    })
-    .eq('id', connectionId)
+  const recent = await sql<{ created_at: string; sender_id: string | null }>`
+    select created_at, sender_id from messages where connection_id = ${connectionId} order by id desc limit 50`
+  const prev = recent[1]
+  const otherHasWritten = recent.some((r) => r.sender_id === other)
+  const talking = c.status === 'introduced' && otherHasWritten
+  if (iAmAsker) await sql`update connections set asker_read_at = now(), status = case when ${talking} then 'talking' else status end where id = ${connectionId}`
+  else await sql`update connections set helper_read_at = now(), status = case when ${talking} then 'talking' else status end where id = ${connectionId}`
 
   // One alert per batch: only when the other person had read everything before this message.
   const otherReadAt = iAmAsker ? c.helper_read_at : c.asker_read_at
@@ -361,59 +327,49 @@ export async function sendMessage(connectionId: string, m: Outgoing) {
 }
 
 export async function markChatRead(connectionId: string) {
-  const { supabase, uid } = await me()
-  const { data: c } = await supabase.from('connections').select('asker_id').eq('id', connectionId).single()
-  if (!c) return
-  await supabase
-    .from('connections')
-    .update({ [c.asker_id === uid ? 'asker_read_at' : 'helper_read_at']: new Date().toISOString() })
-    .eq('id', connectionId)
+  const { uid } = await me()
+  if (!UUID.test(connectionId)) return
+  await sql`update connections set
+      asker_read_at = case when asker_id = ${uid} then now() else asker_read_at end,
+      helper_read_at = case when helper_id = ${uid} then now() else helper_read_at end
+    where id = ${connectionId} and ${uid} in (asker_id, helper_id)`
 }
 
 export async function acceptQuote(messageId: number) {
-  const { supabase, profile } = await me()
-  const { data } = await supabase
-    .from('messages')
-    .update({ quote_accepted_at: new Date().toISOString() })
-    .eq('id', messageId)
-    .select('connection_id, sender_id, quote_amount_inr')
-    .single()
-  if (data?.sender_id) {
-    const body = `${profile.name} accepted your quote of ₹${data.quote_amount_inr}`
-    after(() =>
-      notify([data.sender_id], { kind: 'quote', body, link: `/chats/${data.connection_id}` }, {
-        email: { subject: body, text: body },
-      }),
-    )
+  const { uid, profile } = await me()
+  // Only the other person in the chat can accept a quote.
+  const [m] = await sql`update messages m set quote_accepted_at = now()
+    from connections c
+    where m.id = ${messageId} and m.kind = 'quote' and m.connection_id = c.id
+      and ${uid} in (c.asker_id, c.helper_id) and m.sender_id is distinct from ${uid}
+    returning m.connection_id, m.sender_id, m.quote_amount_inr`
+  if (m?.sender_id) {
+    const body = `${profile.name} accepted your quote of ₹${m.quote_amount_inr}`
+    after(() => notify([m.sender_id], { kind: 'quote', body, link: `/chats/${m.connection_id}` }, { email: { subject: body, text: body } }))
+    revalidatePath(`/chats/${m.connection_id}`) // the "Deal done" form pre-fills from the accepted quote
   }
 }
 
 export async function setOutcome(_: Result, f: FormData): Promise<Result> {
-  const { supabase, uid, profile, lang } = await me()
+  const { uid, profile, lang } = await me()
   const id = str(f, 'connection_id')
   const status = str(f, 'status')
-  if (!['talking', 'closed_won', 'closed_lost'].includes(status)) return { ok: false, error: t(lang, 'error_generic') }
-  const { data: c } = await supabase.from('connections').select('asker_id, helper_id').eq('id', id).single()
+  if (!['talking', 'closed_won', 'closed_lost'].includes(status) || !UUID.test(id)) return { ok: false, error: t(lang, 'error_generic') }
+  const [c] = await sql`select asker_id, helper_id from connections where id = ${id} and ${uid} in (asker_id, helper_id)`
   if (!c) return { ok: false, error: t(lang, 'error_generic') }
   const won = status === 'closed_won'
-  const isAsker = c.asker_id === uid
-  const { error } = await supabase
-    .from('connections')
-    .update({
-      status,
-      value_inr: won ? rupees(f, 'value') : null,
-      saved_inr: won ? rupees(f, 'saved') : null,
-      ...(isAsker
-        ? { recommend: won && f.get('recommend') === 'on', testimonial: won ? str(f, 'testimonial', 280) || null : null }
-        : {}),
-    })
-    .eq('id', id)
-  if (error) return { ok: false, error: t(lang, 'error_generic') }
-  const other = isAsker ? c.helper_id : c.asker_id
+  const [value, saved] = won ? [rupees(f, 'value'), rupees(f, 'saved')] : [null, null]
+  if (c.asker_id === uid) {
+    // Only the person who was helped can recommend.
+    await sql`update connections set status = ${status}, value_inr = ${value}, saved_inr = ${saved},
+        recommend = ${won && f.get('recommend') === 'on'}, testimonial = ${won ? str(f, 'testimonial', 280) || null : null}
+      where id = ${id}`
+  } else {
+    await sql`update connections set status = ${status}, value_inr = ${value}, saved_inr = ${saved} where id = ${id}`
+  }
+  const other = c.asker_id === uid ? c.helper_id : c.asker_id
   if (won && other) {
-    after(() =>
-      notify([other], { kind: 'deal', body: `${profile.name} marked your chat as a deal done`, link: `/chats/${id}` }),
-    )
+    after(() => notify([other], { kind: 'deal', body: `${profile.name} marked your chat as a deal done`, link: `/chats/${id}` }))
   }
   revalidatePath(`/chats/${id}`)
   revalidatePath('/', 'layout')
@@ -421,16 +377,17 @@ export async function setOutcome(_: Result, f: FormData): Promise<Result> {
 }
 
 export async function reportChat(_: Result, f: FormData): Promise<Result> {
-  const { supabase, profile, lang } = await me()
+  const { uid, profile, lang } = await me()
   const id = str(f, 'connection_id')
   const reason = str(f, 'reason', 1000)
   if (!reason) return { ok: false, error: t(lang, 'report_ph') }
-  const { data: c } = await supabase.from('connections').select('id').eq('id', id).single()
+  if (!UUID.test(id)) return { ok: false, error: t(lang, 'error_generic') }
+  const [c] = await sql`select 1 from connections where id = ${id} and ${uid} in (asker_id, helper_id)`
   if (!c) return { ok: false, error: t(lang, 'error_generic') }
-  const { data: admins } = await adminDb().from('profiles').select('id').eq('is_admin', true)
+  const admins = await sql<{ id: string }>`select id from profiles where is_admin`
   after(() =>
     notify(
-      (admins ?? []).map((a) => a.id),
+      admins.map((a) => a.id),
       { kind: 'report', body: `${profile.name} reported chat ${id.slice(0, 8)}: ${reason}`, link: '/admin' },
       { email: { subject: 'TSBI Network: a chat was reported', text: `${profile.name} wrote:\n\n${reason}\n\nChat id: ${id}` } },
     ),
@@ -441,34 +398,38 @@ export async function reportChat(_: Result, f: FormData): Promise<Result> {
 // ───────────── alerts and push ─────────────
 
 export async function markAlertsRead() {
-  const { supabase } = await me()
-  await supabase.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null)
+  const { uid } = await me()
+  await sql`update notifications set read_at = now() where user_id = ${uid} and read_at is null`
 }
 
 export async function savePushSubscription(sub: { endpoint: string; keys: { p256dh: string; auth: string } }) {
-  const { supabase } = await me()
-  await supabase
-    .from('push_subscriptions')
-    .upsert({ endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth })
+  const { uid } = await me()
+  if (!sub.endpoint.startsWith('https://')) return
+  await sql`insert into push_subscriptions (endpoint, user_id, p256dh, auth) values (${sub.endpoint}, ${uid}, ${sub.keys.p256dh}, ${sub.keys.auth})
+    on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`
 }
 
 export async function removePushSubscription(endpoint: string) {
-  const { supabase } = await me()
-  await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint)
+  const { uid } = await me()
+  await sql`delete from push_subscriptions where endpoint = ${endpoint} and user_id = ${uid}`
 }
 
-// ───────────── admin (RLS and the listing trigger enforce these too) ─────────────
+// ───────────── admin ─────────────
 
 export async function setChecked(listingId: string, checked: boolean) {
-  const { supabase, profile } = await me()
+  const { profile } = await me()
   if (!profile.is_admin) return
-  await supabase.from('listings').update({ checked }).eq('id', listingId)
+  await sql`update listings set checked = ${checked} where id = ${listingId}`
   revalidatePath('/admin')
 }
 
 export async function removeContent(table: 'listings' | 'requests' | 'replies', id: string) {
-  const { supabase, profile } = await me()
-  if (!profile.is_admin || !['listings', 'requests', 'replies'].includes(table)) return
-  await supabase.from(table).delete().eq('id', id)
+  const { profile } = await me()
+  if (!profile.is_admin) return
+  if (table === 'listings') {
+    const [gone] = await sql<{ photos: string[] }>`delete from listings where id = ${id} returning photos`
+    if (gone?.photos.length && mediaEnabled()) after(() => deleteMedia(gone.photos))
+  } else if (table === 'requests') await sql`delete from requests where id = ${id}`
+  else if (table === 'replies') await sql`delete from replies where id = ${id}`
   revalidatePath('/admin')
 }

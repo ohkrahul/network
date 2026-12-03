@@ -3,8 +3,8 @@
 import Link from 'next/link'
 import { useActionState, useRef, useState, useTransition } from 'react'
 import { ImagePlusIcon, SparklesIcon, XIcon } from 'lucide-react'
-import { draftDescriptionAction, saveListing } from '@/app/actions'
-import { browserDb } from '@/lib/supabase-browser'
+import { draftDescriptionAction, mediaTicket, saveListing } from '@/app/actions'
+import { tooBig, upload } from '@/lib/upload'
 import { t, type Key, type Lang } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -30,14 +30,14 @@ type Listing = {
 const KINDS = ['business', 'family', 'connect', 'expertise'] as const
 
 export function ListingForm(props: {
-  uid: string
   lang: Lang
   ai: boolean
+  uploads: boolean
   listing: Listing | null
   photoUrls: Record<string, string>
   categories: { slug: string; name: string }[]
 }) {
-  const { uid, lang, listing } = props
+  const { lang, listing } = props
   const [state, action, pending] = useActionState(saveListing, null)
   const [kind, setKind] = useState(listing?.kind ?? 'business')
   const [category, setCategory] = useState(listing?.category ?? '')
@@ -51,19 +51,22 @@ export function ListingForm(props: {
 
   async function addPhotos(files: FileList | null) {
     setPhotoError('')
-    for (const file of Array.from(files ?? []).slice(0, 3 - photos.length)) {
-      if (file.size > 2 * 1024 * 1024) {
+    const picked = Array.from(files ?? []).slice(0, 3 - photos.length)
+    if (!picked.length) return
+    const ticket = await mediaTicket({})
+    if (!ticket) return setPhotoError(t(lang, 'error_generic'))
+    for (const file of picked) {
+      if (tooBig(file)) {
         setPhotoError(t(lang, 'photo_too_big'))
         continue
       }
-      const path = `${uid}/${crypto.randomUUID()}.${file.type.split('/')[1] ?? 'jpg'}`
-      const { error } = await browserDb().storage.from('listing-photos').upload(path, file, { contentType: file.type })
-      if (error) {
+      try {
+        const ref = await upload(file, ticket)
+        setPhotos((p) => [...p, ref])
+        setPreviews((p) => ({ ...p, [ref]: URL.createObjectURL(file) }))
+      } catch {
         setPhotoError(t(lang, 'error_generic'))
-        continue
       }
-      setPhotos((p) => [...p, path])
-      setPreviews((p) => ({ ...p, [path]: URL.createObjectURL(file) }))
     }
   }
 
@@ -169,8 +172,13 @@ export function ListingForm(props: {
         <div className="flex flex-wrap gap-3">
           {photos.map((p) => (
             <div key={p} className="relative size-24 overflow-hidden rounded-lg bg-secondary">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {previews[p] && <img src={previews[p]} alt="" className="size-full object-cover" />}
+              {previews[p] &&
+                (p.startsWith('video/') && previews[p].startsWith('blob:') ? (
+                  <video src={previews[p]} muted className="size-full object-cover" />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={previews[p]} alt="" className="size-full object-cover" />
+                ))}
               <button
                 type="button"
                 onClick={() => setPhotos((all) => all.filter((x) => x !== p))}
@@ -181,13 +189,13 @@ export function ListingForm(props: {
               </button>
             </div>
           ))}
-          {photos.length < 3 && (
+          {props.uploads && photos.length < 3 && (
             <label className="flex size-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed text-sm text-muted-foreground hover:border-primary hover:text-primary">
               <ImagePlusIcon className="size-6" />
               <span className="sr-only">{t(lang, 'f_photos')}</span>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/*,video/*"
                 multiple
                 className="sr-only"
                 onChange={(e) => addPhotos(e.target.files)}

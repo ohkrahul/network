@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { me } from '@/lib/supabase'
+import { me } from '@/lib/session'
 import { t } from '@/lib/i18n'
 import { ProfileForm } from '@/components/profile-form'
 

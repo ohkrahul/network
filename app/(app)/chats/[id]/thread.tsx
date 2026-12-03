@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useRef, useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import { CheckIcon, FileTextIcon, IndianRupeeIcon, PaperclipIcon, SendIcon } from 'lucide-react'
-import { acceptQuote, markChatRead, sendMessage } from '@/app/actions'
-import { browserDb } from '@/lib/supabase-browser'
+import { acceptQuote, markChatRead, mediaTicket, sendMessage } from '@/app/actions'
+import { tooBig, upload } from '@/lib/upload'
 import { inr, type Key } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -39,54 +39,62 @@ export function Thread(props: {
   const [error, setError] = useState('')
   const [sending, start] = useTransition()
   const bottom = useRef<HTMLDivElement>(null)
+  const lastId = useRef(props.initial.at(-1)?.id ?? 0)
 
-  // Live: new messages and accepted quotes (RLS: only the two people receive them).
-  useEffect(() => {
-    markChatRead(connectionId)
-    const sb = browserDb()
-    const channel = sb
-      .channel(`chat:${connectionId}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages', filter: `connection_id=eq.${connectionId}` },
-        ({ new: m }) => {
-          setMessages((all) => (all.some((x) => x.id === m.id) ? all : [...all, m as Message]))
-          if (m.sender_id !== uid) markChatRead(connectionId)
-          if (m.attachment_path)
-            sb.storage
-              .from('chat-files')
-              .createSignedUrl(m.attachment_path, 3600)
-              .then(({ data }) => data && setUrls((u) => ({ ...u, [m.attachment_path]: data.signedUrl })))
-        },
-      )
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'messages', filter: `connection_id=eq.${connectionId}` },
-        ({ new: m }) => setMessages((all) => all.map((x) => (x.id === m.id ? (m as Message) : x))),
-      )
-      .subscribe()
-    return () => {
-      sb.removeChannel(channel)
+  // Near-live: ask for anything newer every 3 seconds while this tab is visible.
+  // ponytail: polling, no socket; move to a realtime service if chats ever need sub-second delivery.
+  const poll = useCallback(async () => {
+    const res = await fetch(`/api/chats/${connectionId}?after=${lastId.current}`, { cache: 'no-store' })
+    if (!res.ok) return
+    const d: { messages: Message[]; accepted: number[]; urls: Record<string, string> } = await res.json()
+    if (d.messages.length) {
+      lastId.current = d.messages.at(-1)!.id
+      setUrls((u) => ({ ...u, ...d.urls }))
+      if (d.messages.some((m) => m.sender_id !== uid)) markChatRead(connectionId)
     }
+    const accepted = new Set(d.accepted)
+    setMessages((all) => {
+      const known = new Set(all.map((m) => m.id))
+      const merged = [...all, ...d.messages.filter((m) => !known.has(m.id))]
+      return merged.map((m) => (accepted.has(m.id) && !m.quote_accepted_at ? { ...m, quote_accepted_at: 'yes' } : m))
+    })
   }, [connectionId, uid])
 
-  useEffect(() => bottom.current?.scrollIntoView({ block: 'end' }), [messages.length])
+  useEffect(() => {
+    markChatRead(connectionId)
+    const timer = setInterval(() => document.visibilityState === 'visible' && poll(), 3000)
+    const onShow = () => document.visibilityState === 'visible' && poll()
+    document.addEventListener('visibilitychange', onShow)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onShow)
+    }
+  }, [connectionId, poll])
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: 'end' }) // braces: newer browsers return a Promise here
+  }, [messages.length])
 
   function send(m: Parameters<typeof sendMessage>[1]) {
     setError('')
     start(async () => {
       const res = await sendMessage(connectionId, m)
       if (!res.ok) setError(l.error_generic)
+      else await poll()
     })
   }
 
   async function attach(file: File | undefined) {
     if (!file) return
-    if (file.size > 10 * 1024 * 1024) return setError(l.file_too_big)
-    const path = `${connectionId}/${crypto.randomUUID()}-${file.name.replace(/[^\w.-]/g, '_').slice(-60)}`
-    const { error } = await browserDb().storage.from('chat-files').upload(path, file, { contentType: file.type })
-    if (error) return setError(l.error_generic)
-    send({ kind: 'file', path, body: file.name.slice(0, 200) })
+    if (tooBig(file)) return setError(l.file_too_big)
+    setError('')
+    const ticket = await mediaTicket({ chat: connectionId })
+    if (!ticket) return setError(l.error_generic)
+    try {
+      send({ kind: 'file', path: await upload(file, ticket), body: file.name.slice(0, 200) })
+    } catch {
+      setError(l.error_generic)
+    }
   }
 
   const time = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -113,7 +121,7 @@ export function Thread(props: {
                   </div>
                 )}
                 {m.kind === 'file' && m.attachment_path && (
-                  <FilePreview url={urls[m.attachment_path]} name={m.body} />
+                  <FilePreview ref_={m.attachment_path} url={urls[m.attachment_path]} name={m.body} />
                 )}
                 {m.kind !== 'file' && m.body && <p className="whitespace-pre-line break-words">{m.body}</p>}
                 {m.kind === 'quote' &&
@@ -158,7 +166,7 @@ export function Thread(props: {
             <span className="sr-only">{l.attach}</span>
             <input
               type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
+              accept="image/*,video/*,application/pdf"
               className="sr-only"
               onChange={(e) => {
                 attach(e.target.files?.[0])
@@ -194,9 +202,10 @@ export function Thread(props: {
   )
 }
 
-function FilePreview({ url, name }: { url?: string; name: string }) {
+function FilePreview({ ref_, url, name }: { ref_: string; url?: string; name: string }) {
   if (!url) return <p className="text-sm">{name}</p>
-  return /\.(jpe?g|png|webp)$/i.test(name) ? (
+  if (ref_.startsWith('video/')) return <video src={url} controls preload="metadata" playsInline className="max-h-72 rounded-lg" />
+  return ref_.startsWith('image/') ? (
     <a href={url} target="_blank" rel="noopener noreferrer">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={url} alt={name} className="max-h-64 rounded-lg" />

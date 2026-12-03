@@ -14,7 +14,6 @@ export type RequestLite = {
   created_at: string
 }
 
-export const REQUEST_COLUMNS = 'id, title, city, urgency, budget_inr, status, requester_id, created_at'
 
 export function UrgencyBadge({ urgency, lang }: { urgency: RequestLite['urgency']; lang: Lang }) {
   if (urgency === 'anytime') return null

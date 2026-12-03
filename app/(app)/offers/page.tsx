@@ -1,22 +1,15 @@
-import { me, namesFor, signed } from '@/lib/supabase'
+import { me, namesFor } from '@/lib/session'
+import { sql } from '@/lib/db'
+import { thumbs as thumbUrls } from '@/lib/media'
 import { t } from '@/lib/i18n'
-import { ListingRow, LISTING_COLUMNS, type ListingLite } from '@/components/listing-row'
+import { ListingRow, type ListingLite } from '@/components/listing-row'
 
 export default async function OffersPage() {
-  const { supabase, lang } = await me()
-  const { data } = await supabase
-    .from('listings')
-    .select(LISTING_COLUMNS)
-    .eq('is_active', true)
-    .not('offer', 'is', null)
-    .neq('offer', '')
-    .order('updated_at', { ascending: false })
-    .limit(200)
-  const ls = (data ?? []) as ListingLite[]
-  const [names, thumbs] = await Promise.all([
-    namesFor(ls.map((l) => l.owner_id)),
-    signed('listing-photos', ls.map((l) => l.photos[0]).filter(Boolean)),
-  ])
+  const { lang } = await me()
+  const ls = await sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings
+    where is_active and coalesce(offer, '') <> '' order by updated_at desc limit 200`
+  const names = await namesFor(ls.map((l) => l.owner_id))
+  const thumbs = thumbUrls(ls.map((l) => l.photos[0]))
   return (
     <div className="max-w-3xl">
       <h1 className="font-heading text-3xl text-primary">{t(lang, 'offers_title')}</h1>

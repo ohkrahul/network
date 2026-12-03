@@ -1,33 +1,28 @@
 import Link from 'next/link'
 import { PlusIcon } from 'lucide-react'
-import { me, namesFor, signed } from '@/lib/supabase'
+import { me, namesFor } from '@/lib/session'
+import { sql } from '@/lib/db'
+import { thumbs as thumbUrls } from '@/lib/media'
 import { t } from '@/lib/i18n'
 import { signOut } from '@/app/actions'
 import { ProfileForm } from '@/components/profile-form'
-import { ListingRow, LISTING_COLUMNS, type ListingLite } from '@/components/listing-row'
-import { RequestRow, REQUEST_COLUMNS, type RequestLite } from '@/components/request-row'
+import { ListingRow, type ListingLite } from '@/components/listing-row'
+import { RequestRow, type RequestLite } from '@/components/request-row'
 import { BadgeList } from '@/components/badge-list'
 import { DeleteAccount, InstallApp, PrefSwitch, PushToggle } from '@/components/app-controls'
 import { Button } from '@/components/ui/button'
 
 export default async function MePage() {
-  const { supabase, uid, profile, lang } = await me()
-  const [{ data: listings }, { data: requests }, { data: saves }, { data: badges }] = await Promise.all([
-    supabase.from('listings').select(LISTING_COLUMNS).eq('owner_id', uid).order('created_at', { ascending: false }),
-    supabase.from('requests').select(REQUEST_COLUMNS).eq('requester_id', uid).order('created_at', { ascending: false }).limit(20),
-    supabase.from('saves').select('listing_id').order('created_at', { ascending: false }),
-    supabase.rpc('user_badges', { uid }),
+  const { uid, profile, lang } = await me()
+  const [mine, requests, saved, [{ badges }]] = await Promise.all([
+    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings where owner_id = ${uid} order by created_at desc`,
+    sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests where requester_id = ${uid} order by created_at desc limit 20`,
+    sql<ListingLite>`select l.id, l.title, l.kind, l.city, l.offer, l.checked, l.photos, l.owner_id, l.is_active
+      from saves s join listings l on l.id = s.listing_id where s.user_id = ${uid} and l.is_active order by s.created_at desc`,
+    sql<{ badges: string[] }>`select user_badges(${uid}) as badges`,
   ])
-  const savedIds = (saves ?? []).map((s) => s.listing_id)
-  const { data: savedRows } = savedIds.length
-    ? await supabase.from('listings').select(LISTING_COLUMNS).in('id', savedIds)
-    : { data: [] }
-  const mine = (listings ?? []) as ListingLite[]
-  const saved = (savedRows ?? []) as ListingLite[]
-  const [names, thumbs] = await Promise.all([
-    namesFor(saved.map((l) => l.owner_id)),
-    signed('listing-photos', [...mine, ...saved].map((l) => l.photos[0]).filter(Boolean)),
-  ])
+  const names = await namesFor(saved.map((l) => l.owner_id))
+  const thumbs = thumbUrls([...mine, ...saved].map((l) => l.photos[0]))
 
   const Section = ({ id, title, children, action }: { id: string; title: string; children: React.ReactNode; action?: React.ReactNode }) => (
     <section aria-labelledby={id} className="space-y-4">

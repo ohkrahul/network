@@ -2,7 +2,7 @@
 
 import { useActionState } from 'react'
 import { saveProfile } from '@/app/actions'
-import type { Profile } from '@/lib/supabase'
+import type { Profile } from '@/lib/session'
 import { t, type Lang } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

@@ -1,29 +1,33 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { me, signed } from '@/lib/supabase'
+import { me } from '@/lib/session'
+import { sql } from '@/lib/db'
+import { thumbs as thumbUrls } from '@/lib/media'
 import { t } from '@/lib/i18n'
-import { ListingRow, LISTING_COLUMNS, type ListingLite } from '@/components/listing-row'
+import { ListingRow, type ListingLite } from '@/components/listing-row'
 import { BadgeList } from '@/components/badge-list'
 
 export default async function PersonPage(props: PageProps<'/u/[id]'>) {
-  const { supabase, lang } = await me()
+  const { lang } = await me()
   const { id } = await props.params
-  const { data: person } = await supabase.from('profiles').select('id, name, department').eq('id', id).maybeSingle()
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
+  const [person] = await sql<{ id: string; name: string; department: string }>`select id, name, department from profiles where id = ${id}`
   if (!person) notFound()
-  const [{ data: listings }, { data: replies }, { data: badges }] = await Promise.all([
-    supabase.from('listings').select(LISTING_COLUMNS).eq('owner_id', id).eq('is_active', true).order('created_at', { ascending: false }),
-    supabase.from('replies').select('id, body, request_id, created_at').eq('author_id', id).order('created_at', { ascending: false }).limit(10),
-    supabase.rpc('user_badges', { uid: id }),
+  const [ls, replies, [{ badges }]] = await Promise.all([
+    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active from listings
+      where owner_id = ${id} and is_active order by created_at desc`,
+    sql<{ id: string; body: string; request_id: string }>`select id, body, request_id from replies
+      where author_id = ${id} order by created_at desc limit 10`,
+    sql<{ badges: string[] }>`select user_badges(${id}) as badges`,
   ])
-  const ls = (listings ?? []) as ListingLite[]
-  const thumbs = await signed('listing-photos', ls.map((l) => l.photos[0]).filter(Boolean))
+  const thumbs = thumbUrls(ls.map((l) => l.photos[0]))
 
   return (
     <div className="max-w-3xl space-y-10">
       <header className="space-y-3">
         <h1 className="font-heading text-3xl text-primary">{person.name || t(lang, 'someone')}</h1>
         {person.department && <p className="text-muted-foreground">{person.department}</p>}
-        <BadgeList badges={badges ?? []} lang={lang} />
+        <BadgeList badges={badges} lang={lang} />
       </header>
       {ls.length > 0 && (
         <section className="space-y-3">
@@ -35,11 +39,11 @@ export default async function PersonPage(props: PageProps<'/u/[id]'>) {
           </ul>
         </section>
       )}
-      {(replies ?? []).length > 0 && (
+      {replies.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xl font-semibold">{t(lang, 'answers')}</h2>
           <ul className="space-y-4">
-            {replies!.map((r) => (
+            {replies.map((r) => (
               <li key={r.id} className="border-l-2 pl-4">
                 <Link href={`/requests/${r.request_id}`} className="line-clamp-3 hover:underline">
                   {r.body}
