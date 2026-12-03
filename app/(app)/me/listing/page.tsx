@@ -13,12 +13,13 @@ export default async function ListingEditor(props: PageProps<'/me/listing'>) {
   const [categories, [listing]] = await Promise.all([
     sql<{ slug: string; name: string; name_hi: string }>`select slug, name, name_hi from categories order by name`,
     editing
-      ? sql`select id, kind, title, category, description, city, offer, photos, consent_confirmed, is_active
+      ? sql`select id, kind, title, category, description, city, offer, to_char(offer_until, 'YYYY-MM-DD') as offer_until, photos, items,
+            hours, service_area, price_note, consent_confirmed, is_active
           from listings where id = ${id} and owner_id = ${uid}`
       : Promise.resolve([]),
   ])
   if (typeof id === 'string' && !listing) notFound()
-  const photoUrls = thumbs(listing?.photos ?? [])
+  const photoUrls = thumbs([...(listing?.photos ?? []), ...(listing?.items ?? []).map((i: { photo: string | null }) => i.photo).filter(Boolean)])
 
   return (
     <div className="grid gap-10 xl:grid-cols-[minmax(0,42rem)_20rem] xl:items-start xl:gap-14">

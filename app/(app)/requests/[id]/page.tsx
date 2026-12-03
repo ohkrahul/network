@@ -1,11 +1,11 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { LockIcon, MapPinIcon } from 'lucide-react'
+import { LockIcon, MapPinIcon, CheckIcon } from 'lucide-react'
 import { me, namesFor } from '@/lib/session'
 import { sql } from '@/lib/db'
 import { thumbs as thumbUrls } from '@/lib/media'
 import { inr, t } from '@/lib/i18n'
-import { closeRequest, startChat } from '@/app/actions'
+import { acceptQuote, closeRequest, startChat } from '@/app/actions'
 import { ListingRow, type ListingLite } from '@/components/listing-row'
 import { StatusBadge, UrgencyBadge } from '@/components/request-row'
 import { ReplyForm } from '@/components/reply-form'
@@ -23,7 +23,7 @@ export default async function RequestPage(props: PageProps<'/requests/[id]'>) {
   const [replies, ls, myListings] = await Promise.all([
     sql<{ id: string; author_id: string; body: string; listing_id: string | null; created_at: string }>`
       select id, author_id, body, listing_id, created_at from replies where request_id = ${id} order by created_at`,
-    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category from listings
+    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards
       where category = ${r.category} and is_active and owner_id <> ${r.requester_id} order by checked desc limit 6`,
     sql<{ id: string; title: string }>`select id, title from listings where owner_id = ${uid} and is_active`,
   ])
@@ -35,6 +35,18 @@ export default async function RequestPage(props: PageProps<'/requests/[id]'>) {
   const names = await namesFor([r.requester_id, ...replies.map((x) => x.author_id), ...ls.map((l) => l.owner_id)])
   const thumbs = thumbUrls(ls.map((l) => l.photos[0]))
   const mine = r.requester_id === uid
+  // Compare quotes (Thumbtack-style): only the person who asked, and only quotes helpers sent in their chats.
+  // A newer quote in the same chat is a revision, so each helper shows only their latest.
+  const quotes = mine
+    ? await sql<{ id: number; quote_amount_inr: number; quote_timeline: string | null; quote_accepted_at: string | null; connection_id: string; helper_id: string | null }>`
+        select * from (
+          select distinct on (c.id) m.id, m.quote_amount_inr, m.quote_timeline, m.quote_accepted_at, c.id as connection_id, c.helper_id
+          from messages m join connections c on c.id = m.connection_id
+          where c.request_id = ${id} and c.asker_id = ${uid} and m.kind = 'quote' and m.sender_id = c.helper_id
+          order by c.id, m.created_at desc, m.id desc
+        ) q order by quote_amount_inr, id`
+    : []
+  const quoteNames = await namesFor(quotes.map((q) => q.helper_id))
   const fmt = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
   return (
@@ -84,6 +96,54 @@ export default async function RequestPage(props: PageProps<'/requests/[id]'>) {
           )}
           <ShareButton title={r.title} label={t(lang, 'share')} copied={t(lang, 'link_copied')} />
         </div>
+
+        {quotes.length > 0 && (
+          <section aria-labelledby="quotes" className="rounded-xl border bg-background p-4 sm:p-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="quotes" className="text-lg font-semibold text-ink">
+                {t(lang, 'quotes_title')} ({quotes.length})
+              </h2>
+              <p className="text-sm text-muted-foreground">{t(lang, 'quotes_hint')}</p>
+            </div>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-sm tabular-nums">
+                <thead className="text-muted-foreground">
+                  <tr className="border-b">
+                    <th className="py-2 pr-3 font-medium">{t(lang, 'quote_from')}</th>
+                    <th className="py-2 pr-3 text-right font-medium">{t(lang, 'q_amount')}</th>
+                    <th className="py-2 pr-3 font-medium">{t(lang, 'quote_timeline')}</th>
+                    <th className="py-2" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {quotes.map((q) => (
+                    <tr key={q.id} className="border-b last:border-0">
+                      <td className="py-2.5 pr-3 font-medium">{(q.helper_id && quoteNames[q.helper_id]?.name) || t(lang, 'deleted_user')}</td>
+                      <td className="py-2.5 pr-3 text-right font-semibold">{inr(q.quote_amount_inr)}</td>
+                      <td className="py-2.5 pr-3 text-muted-foreground">{q.quote_timeline ?? ''}</td>
+                      <td className="py-2.5">
+                        <div className="flex justify-end gap-2">
+                          {q.quote_accepted_at ? (
+                            <span className="inline-flex items-center gap-1 font-medium text-leaf">
+                              <CheckIcon className="size-4" aria-hidden /> {t(lang, 'accepted')}
+                            </span>
+                          ) : (
+                            <form action={acceptQuote.bind(null, q.id)}>
+                              <Button size="sm">{t(lang, 'quote_accept')}</Button>
+                            </form>
+                          )}
+                          <Button asChild size="sm" variant="outline">
+                            <Link href={`/chats/${q.connection_id}`}>{t(lang, 'open_chat')}</Link>
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
 
         <section aria-labelledby="answers" className="space-y-4">
           <h2 id="answers" className="text-lg font-semibold">

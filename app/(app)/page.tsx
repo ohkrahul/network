@@ -20,9 +20,12 @@ export default async function Home(props: PageProps<'/'>) {
   const q = typeof sp.q === 'string' ? sp.q.trim().slice(0, 200) : ''
   const city = typeof sp.city === 'string' ? sp.city.trim().slice(0, 60) : ''
   const cat = typeof sp.cat === 'string' ? sp.cat : ''
+  const filter = sp.f === 'checked' || sp.f === 'offer' ? sp.f : ''
+  const sort = sp.sort === 'new' ? 'new' : 'vouched'
 
   const [categories, cityRows, [{ active }]] = await Promise.all([
-    sql<{ slug: string; name: string; name_hi: string }>`select slug, name, name_hi from categories order by name`,
+    sql<{ slug: string; name: string; name_hi: string; n: number }>`select c.slug, c.name, c.name_hi,
+      (select count(*) from listings l where l.category = c.slug and l.is_active)::int as n from categories c order by c.name`,
     sql<{ city: string }>`select distinct city from listings where is_active and city <> '' order by city limit 500`,
     // Newcomers (nothing listed, asked or chatted yet) see how it works.
     sql<{ active: boolean }>`select exists(select 1 from listings where owner_id = ${uid})
@@ -86,7 +89,7 @@ export default async function Home(props: PageProps<'/'>) {
       {q ? (
         <Results q={q} city={city} lang={lang} catName={catName} />
       ) : cat ? (
-        <CategoryView cat={cat} lang={lang} title={catName(cat)} />
+        <CategoryView cat={cat} lang={lang} title={catName(cat)} filter={filter} sort={sort} />
       ) : (
         <>
           {!active && (
@@ -121,7 +124,10 @@ export default async function Home(props: PageProps<'/'>) {
                       <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-accent text-primary group-hover:bg-primary group-hover:text-primary-foreground">
                         <CategoryIcon slug={c.slug} className="size-5" strokeWidth={1.8} aria-hidden />
                       </span>
-                      <span className="text-[0.95rem] leading-tight font-medium text-ink">{lang === 'hi' ? c.name_hi : c.name}</span>
+                      <span className="min-w-0">
+                        <span className="block text-[0.95rem] leading-tight font-medium text-ink">{lang === 'hi' ? c.name_hi : c.name}</span>
+                        {c.n > 0 && <span className="mt-0.5 block text-xs text-muted-foreground">{t(lang, 'n_listed', { n: c.n })}</span>}
+                      </span>
                     </Link>
                   </li>
                 )
@@ -140,8 +146,8 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
   const hits = await sql<Hit>`select * from search_all(${q}, ${q_embedding}::vector, ${city || null})`
   const listingIds = hits.filter((h) => h.kind === 'listing').map((h) => h.id)
   const rows = listingIds.length
-    ? await sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category
-        from listings where id = any(${listingIds}::uuid[])`
+    ? await sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count
+        from listing_cards where id = any(${listingIds}::uuid[])`
     : []
   const byId = new Map(rows.map((r) => [r.id, r]))
   const listings = listingIds.map((id) => byId.get(id)).filter(Boolean) as ListingLite[]
@@ -214,11 +220,14 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
   )
 }
 
-async function CategoryView({ cat, lang, title }: { cat: string; lang: Lang; title: string }) {
+async function CategoryView({ cat, lang, title, filter, sort }: { cat: string; lang: Lang; title: string; filter: string; sort: string }) {
   const since = await daysAgo(30)
   const [ls, rs] = await Promise.all([
-    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category from listings
-      where category = ${cat} and is_active order by checked desc, updated_at desc limit 100`,
+    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards
+      where category = ${cat} and is_active
+        and (${filter}::text <> 'checked' or checked) and (${filter}::text <> 'offer' or offer is not null)
+      order by case when ${sort}::text = 'new' then created_at end desc nulls last, checked desc, vouch_count desc, updated_at desc
+      limit 100`,
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
       where category = ${cat} and status <> 'closed' and created_at > ${since} order by created_at desc limit 20`,
   ])
@@ -232,6 +241,29 @@ async function CategoryView({ cat, lang, title }: { cat: string; lang: Lang; tit
           {t(lang, 'back')}
         </Link>
       </div>
+      <nav aria-label={title} className="flex flex-wrap items-center gap-2 text-sm">
+        {([['', 'filter_all'], ['checked', 'filter_checked'], ['offer', 'filter_offer']] as const).map(([f, k]) => (
+          <Link
+            key={k}
+            href={`/?cat=${cat}${f ? `&f=${f}` : ''}${sort === 'new' ? '&sort=new' : ''}`}
+            aria-current={filter === f ? 'true' : undefined}
+            className="rounded-full border bg-background px-3 py-1 hover:border-primary aria-[current]:border-primary aria-[current]:bg-accent aria-[current]:text-primary"
+          >
+            {t(lang, k)}
+          </Link>
+        ))}
+        <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+        {([['vouched', 'sort_vouched'], ['new', 'sort_new']] as const).map(([s, k]) => (
+          <Link
+            key={k}
+            href={`/?cat=${cat}${filter ? `&f=${filter}` : ''}${s === 'new' ? '&sort=new' : ''}`}
+            aria-current={sort === s ? 'true' : undefined}
+            className="rounded-full px-3 py-1 text-muted-foreground hover:text-primary aria-[current]:font-medium aria-[current]:text-ink"
+          >
+            {t(lang, k)}
+          </Link>
+        ))}
+      </nav>
       {ls.length ? (
         <ul className={`${LISTING_GRID}`}>
           {ls.map((l) => (
@@ -260,14 +292,17 @@ async function CategoryView({ cat, lang, title }: { cat: string; lang: Lang; tit
 
 async function Landing({ lang }: { lang: Lang }) {
   const since = await daysAgo(3)
-  const [rs, ls] = await Promise.all([
+  const [rs, ls, trending] = await Promise.all([
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
       where urgency = 'today' and status = 'open' and created_at > ${since} order by created_at desc limit 5`,
-    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category from listings
+    sql<ListingLite>`select c.id, c.title, c.kind, c.city, c.offer, c.offer_days_left, c.checked, c.photos, c.owner_id, c.is_active, c.category, c.vouch_count
+      from listing_cards c join (select listing_id, sum(views) as v from listing_views where day > ist_today() - 7 group by listing_id) t on t.listing_id = c.id
+      where c.is_active order by t.v desc limit 4`,
+    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards
       where is_active order by created_at desc limit 8`,
   ])
-  const names = await namesFor([...ls.map((l) => l.owner_id), ...rs.map((r) => r.requester_id)])
-  const thumbs = thumbUrls(ls.map((l) => l.photos[0]))
+  const names = await namesFor([...ls.map((l) => l.owner_id), ...rs.map((r) => r.requester_id), ...trending.map((l) => l.owner_id)])
+  const thumbs = thumbUrls([...ls, ...trending].map((l) => l.photos[0]))
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
       <div className="min-w-0 space-y-10">
@@ -294,6 +329,18 @@ async function Landing({ lang }: { lang: Lang }) {
           </div>
         )}
       </section>
+      {trending.length > 0 && (
+        <section aria-labelledby="trending">
+          <h2 id="trending" className="text-lg font-semibold text-ink">
+            {t(lang, 'trending')}
+          </h2>
+          <ul className={`mt-3 ${LISTING_GRID}`}>
+            {trending.map((l) => (
+              <ListingRow key={l.id} l={l} lang={lang} owner={names[l.owner_id]?.name} thumb={thumbs[l.photos[0]]} />
+            ))}
+          </ul>
+        </section>
+      )}
       <section aria-labelledby="recent">
         <h2 id="recent" className="text-lg font-semibold text-ink">
           {t(lang, 'recent_listings')}

@@ -29,12 +29,23 @@ function Section({ id, title, children, action }: { id: string; title: string; c
 export default async function MePage() {
   const { uid, profile, lang } = await me()
   const [mine, requests, saved, [{ badges }]] = await Promise.all([
-    sql<ListingLite>`select id, title, kind, city, offer, checked, photos, owner_id, is_active, category from listings where owner_id = ${uid} order by created_at desc`,
+    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards where owner_id = ${uid} order by created_at desc`,
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests where requester_id = ${uid} order by created_at desc limit 20`,
-    sql<ListingLite>`select l.id, l.title, l.kind, l.city, l.offer, l.checked, l.photos, l.owner_id, l.is_active, l.category
-      from saves s join listings l on l.id = s.listing_id where s.user_id = ${uid} and l.is_active order by s.created_at desc`,
+    sql<ListingLite>`select l.id, l.title, l.kind, l.city, l.offer, l.offer_days_left, l.checked, l.photos, l.owner_id, l.is_active, l.category, l.vouch_count
+      from saves s join listing_cards l on l.id = s.listing_id where s.user_id = ${uid} and l.is_active order by s.created_at desc`,
     sql<{ badges: string[] }>`select user_badges(${uid}) as badges`,
   ])
+  // Counts only, never who: views (from colleagues' visits), saves, chats started and deals in 30 days.
+  const insights = mine.length
+    ? await sql<{ id: string; title: string; views: number; saves: number; chats: number; deals: number; vouches: number }>`
+        select l.id, l.title,
+          coalesce((select sum(views) from listing_views v where v.listing_id = l.id and v.day > ist_today() - 30), 0)::int as views,
+          (select count(*) from saves s where s.listing_id = l.id)::int as saves,
+          (select count(*) from connections c where c.listing_id = l.id and c.created_at > now() - interval '30 days')::int as chats,
+          (select count(*) from connections c where c.listing_id = l.id and c.status = 'closed_won')::int as deals,
+          l.vouch_count as vouches
+        from listing_cards l where l.owner_id = ${uid} order by l.created_at desc`
+    : []
   const names = await namesFor(saved.map((l) => l.owner_id))
   const thumbs = thumbUrls([...mine, ...saved].map((l) => l.photos[0]))
 
@@ -64,11 +75,36 @@ export default async function MePage() {
           }
         >
           {mine.length ? (
+            <>
             <ul className={`${LISTING_GRID}`}>
               {mine.map((l) => (
                 <ListingRow key={l.id} l={l} lang={lang} thumb={thumbs[l.photos[0]]} />
               ))}
             </ul>
+            <div className="overflow-x-auto rounded-xl border bg-background">
+              <table className="w-full text-left text-sm tabular-nums">
+                <caption className="px-4 pt-4 text-left font-semibold text-ink">{t(lang, 'insights_title')}</caption>
+                <thead className="text-muted-foreground">
+                  <tr className="border-b">
+                    <th className="px-4 py-2 font-medium">{t(lang, 'ins_listing')}</th>
+                    {(['ins_views', 'ins_saves', 'ins_chats', 'ins_deals', 'ins_vouches'] as const).map((k) => (
+                      <th key={k} className="px-3 py-2 text-right font-medium">{t(lang, k)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {insights.map((r) => (
+                    <tr key={r.id} className="border-b last:border-0">
+                      <td className="max-w-56 truncate px-4 py-2.5 font-medium">{r.title}</td>
+                      {[r.views, r.saves, r.chats, r.deals, r.vouches].map((v, i) => (
+                        <td key={i} className="px-3 py-2.5 text-right">{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            </>
           ) : (
             <p className="max-w-prose rounded-xl border border-dashed p-6 text-muted-foreground">{t(lang, 'no_listings')}</p>
           )}

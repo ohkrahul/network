@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { CatalogueEditor, type CatalogueItem } from '@/components/catalogue-editor'
 
 type Listing = {
   id: string
@@ -25,6 +26,11 @@ type Listing = {
   photos: string[]
   consent_confirmed: boolean
   is_active: boolean
+  hours: string | null
+  service_area: string | null
+  price_note: string | null
+  offer_until: string | null
+  items: CatalogueItem[]
 }
 
 const KINDS = ['business', 'family', 'connect', 'expertise'] as const
@@ -169,10 +175,42 @@ export function ListingForm(props: {
         />
       </div>
 
-      <div className="grid gap-2">
-        <Label htmlFor="offer">{t(lang, 'f_offer')}</Label>
-        <Input id="offer" name="offer" maxLength={200} defaultValue={listing?.offer ?? ''} placeholder={t(lang, 'f_offer_ph')} />
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <div className="grid gap-2">
+          <Label htmlFor="offer">{t(lang, 'f_offer')}</Label>
+          <Input id="offer" name="offer" maxLength={200} defaultValue={listing?.offer ?? ''} placeholder={t(lang, 'f_offer_ph')} />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="offer_until">{t(lang, 'f_offer_until')}</Label>
+          <Input id="offer_until" name="offer_until" type="date" defaultValue={listing?.offer_until ?? ''} />
+        </div>
       </div>
+
+      <fieldset className="grid gap-4">
+        <legend className="mb-1 text-sm font-medium">{t(lang, 'f_details')}</legend>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-2">
+            <Label htmlFor="hours">{t(lang, 'f_hours')}</Label>
+            <Input id="hours" name="hours" maxLength={80} defaultValue={listing?.hours ?? ''} placeholder={t(lang, 'f_hours_ph')} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="service_area">{t(lang, 'f_area')}</Label>
+            <Input id="service_area" name="service_area" maxLength={120} defaultValue={listing?.service_area ?? ''} placeholder={t(lang, 'f_area_ph')} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="price_note">{t(lang, 'f_price')}</Label>
+            <Input id="price_note" name="price_note" maxLength={80} defaultValue={listing?.price_note ?? ''} placeholder={t(lang, 'f_price_ph')} />
+          </div>
+        </div>
+      </fieldset>
+
+      <CatalogueEditor
+        lang={lang}
+        initial={listing?.items ?? []}
+        photoUrls={props.photoUrls}
+        uploads={props.uploads}
+        onBusy={(d) => setUploading((n) => n + d)}
+      />
 
       <div className="grid gap-2">
         <span className="text-sm font-medium">{t(lang, 'f_photos')}</span>

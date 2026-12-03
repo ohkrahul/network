@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { BadgeCheckIcon, MapPinIcon } from 'lucide-react'
+import { BadgeCheckIcon, HeartHandshakeIcon, MapPinIcon } from 'lucide-react'
 import { t, type Key, type Lang } from '@/lib/i18n'
 import { CategoryIcon } from '@/lib/category-icons'
 import { Badge } from '@/components/ui/badge'
@@ -15,10 +15,16 @@ export type ListingLite = {
   owner_id: string
   category?: string
   is_active?: boolean
+  offer_days_left?: number | null
+  vouch_count?: number
 }
 
 /** Grid class for a list of listing cards: one column on phones, more as the screen widens. */
 export const LISTING_GRID = 'grid gap-3 sm:grid-cols-2 2xl:grid-cols-3'
+
+/** "Ends today / tomorrow / in N days" for an offer with an end date. */
+export const endsLabel = (days: number, lang: Lang) =>
+  days <= 0 ? t(lang, 'ends_today') : days === 1 ? t(lang, 'ends_tomorrow') : t(lang, 'ends_in', { n: days })
 
 /** One directory entry: shop photo (or its category's icon), name, who and where, any TSBI offer. */
 export function ListingRow({ l, owner, thumb, lang }: { l: ListingLite; owner?: string; thumb?: string; lang: Lang }) {
@@ -58,8 +64,16 @@ export function ListingRow({ l, owner, thumb, lang }: { l: ListingLite; owner?: 
             {l.is_active === false && <Badge variant="secondary">{t(lang, 'hidden')}</Badge>}
           </div>
           {owner && <p className="mt-0.5 truncate text-sm text-muted-foreground">{t(lang, 'listed_by', { name: owner })}</p>}
+          {Boolean(l.vouch_count) && (
+            <p className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-ink">
+              <HeartHandshakeIcon className="size-4 text-primary" aria-hidden /> {t(lang, 'vouched_by_n', { n: l.vouch_count! })}
+            </p>
+          )}
           {l.offer && (
-            <p className="mt-2 inline-block rounded-md bg-accent px-2 py-0.5 text-sm font-medium text-accent-foreground">{l.offer}</p>
+            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              <span className="rounded-md bg-accent px-2 py-0.5 font-medium text-accent-foreground">{l.offer}</span>
+              {l.offer_days_left != null && <span className="text-muted-foreground">{endsLabel(l.offer_days_left, lang)}</span>}
+            </p>
           )}
         </div>
       </Link>

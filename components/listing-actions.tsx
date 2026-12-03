@@ -1,12 +1,12 @@
 'use client'
 
-import { useState, useTransition } from 'react'
-import { BookmarkIcon, MessagesSquareIcon, PhoneIcon, Share2Icon } from 'lucide-react'
+import { useEffect, useState, useTransition } from 'react'
+import { BookmarkIcon, HeartHandshakeIcon, MessagesSquareIcon, PhoneIcon, Share2Icon } from 'lucide-react'
 import { toast } from 'sonner'
-import { logContact, startChat, toggleSave } from '@/app/actions'
+import { logContact, startChat, toggleSave, toggleVouch, viewListing } from '@/app/actions'
 import { Button } from '@/components/ui/button'
 
-type Labels = Record<'chat' | 'call' | 'whatsapp' | 'save' | 'saved' | 'share' | 'copied', string>
+type Labels = Record<'chat' | 'call' | 'whatsapp' | 'save' | 'saved' | 'share' | 'copied' | 'vouch' | 'vouched', string>
 
 const digits = (n: string) => n.replace(/[^\d]/g, '').replace(/^(?=\d{10}$)/, '91')
 
@@ -15,11 +15,21 @@ export function ListingActions(props: {
   title: string
   whatsapp: string | null
   saved: boolean
+  vouched: boolean
   labels: Labels
 }) {
   const { listingId, labels: l } = props
   const [saved, setSaved] = useState(props.saved)
+  const [vouched, setVouched] = useState(props.vouched)
   const [pending, start] = useTransition()
+
+  // Count one view per browser session (this panel only renders for people who don't own the listing).
+  useEffect(() => {
+    const key = `viewed:${listingId}`
+    if (sessionStorage.getItem(key)) return
+    sessionStorage.setItem(key, '1')
+    viewListing(listingId)
+  }, [listingId])
 
   // Open the app straight away (popup blockers need the click), then log the contact.
   function external(href: string) {
@@ -58,6 +68,17 @@ export function ListingActions(props: {
         }}
       >
         <BookmarkIcon className={saved ? 'fill-current text-primary' : ''} /> {saved ? l.saved : l.save}
+      </Button>
+      <Button
+        size="lg"
+        variant="ghost"
+        aria-pressed={vouched}
+        onClick={() => {
+          setVouched(!vouched)
+          start(() => toggleVouch(listingId, !vouched))
+        }}
+      >
+        <HeartHandshakeIcon className={vouched ? 'text-primary' : ''} /> {vouched ? l.vouched : l.vouch}
       </Button>
       <ShareButton title={props.title} label={l.share} copied={l.copied} />
     </div>

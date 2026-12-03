@@ -22,6 +22,30 @@ const rupees = (f: FormData, k: string) => {
   return v ? Math.min(Number(v), 2_000_000_000) : null
 }
 const KINDS = ['business', 'family', 'connect', 'expertise']
+const ownMedia = (ref: unknown, uid: string): ref is string =>
+  typeof ref === 'string' && /^(image|video)\/listings\//.test(ref) && ref.split('/')[2] === uid
+type Item = { name: string; price_inr: number | null; note: string; photo: string | null }
+/** Catalogue rows from the form: named rows only, at most 12, photos only from this person's folder. */
+function parseItems(raw: string, uid: string): Item[] {
+  let rows: unknown
+  try {
+    rows = JSON.parse(raw || '[]')
+  } catch {
+    return []
+  }
+  if (!Array.isArray(rows)) return []
+  return rows
+    .map((r) => ({
+      name: String(r?.name ?? '').trim().slice(0, 80),
+      price_inr: Number.isFinite(Number(r?.price_inr)) && String(r?.price_inr ?? '').trim() !== '' ? Math.max(0, Math.min(Math.round(Number(r.price_inr)), 2_000_000_000)) : null,
+      note: String(r?.note ?? '').trim().slice(0, 160),
+      photo: ownMedia(r?.photo, uid) ? (r.photo as string) : null,
+    }))
+    .filter((r) => r.name)
+    .slice(0, 12)
+}
+const listingMedia = (l: { photos: string[]; items: Item[] }) => [...l.photos, ...l.items.map((i) => i.photo).filter((p): p is string => Boolean(p))]
+const DATE = /^\d{4}-\d{2}-\d{2}$/
 const URGENCY = ['today', 'week', 'anytime']
 const UUID = /^[0-9a-f-]{36}$/i
 
@@ -101,24 +125,31 @@ export async function saveListing(_: Result, f: FormData): Promise<Result> {
     photos = JSON.parse(str(f, 'photos', 4000) || '[]')
   } catch {}
   // Only files this person uploaded into their own folder.
-  photos = photos.filter((p) => typeof p === 'string' && /^(image|video)\/listings\//.test(p) && p.split('/')[2] === uid).slice(0, 3)
+  photos = photos.filter((p) => ownMedia(p, uid)).slice(0, 3)
+  const items = parseItems(str(f, 'items', 20000), uid)
+  const [hours, serviceArea, priceNote] = [str(f, 'hours', 80) || null, str(f, 'service_area', 120) || null, str(f, 'price_note', 80) || null]
+  const offerUntil = offer && DATE.test(str(f, 'offer_until', 10)) ? str(f, 'offer_until', 10) : null
 
   if (!KINDS.includes(kind) || title.length < 3) return { ok: false, error: t(lang, 'f_title') }
   if (!id && f.get('rules') !== 'on') return { ok: false, error: t(lang, 'f_rules') }
   const consent = f.get('consent') === 'on'
   if ((kind === 'family' || kind === 'connect') && !consent) return { ok: false, error: t(lang, 'f_consent') }
 
-  const embedding = await embedText(`${title}\n${description}\n${offer ?? ''}`)
+  const embedding = await embedText(`${title}\n${description}\n${offer ?? ''}\n${items.map((i) => i.name).join(', ')}`)
   const [category, city] = [str(f, 'category', 40), str(f, 'city', 60)]
   let saved: { id: string }[]
   try {
     saved = id
       ? await sql`update listings set kind = ${kind}, title = ${title}, category = ${category}, description = ${description},
-            city = ${city}, offer = ${offer}, photos = ${photos}, consent_confirmed = ${consent},
-            is_active = ${f.get('is_active') === 'on'}, embedding = coalesce(${embedding}::vector, embedding)
+            city = ${city}, offer = ${offer}, offer_until = ${offerUntil}::date,
+            offer_set_at = case when offer is distinct from ${offer} then (case when ${offer}::text is null then null else now() end) else offer_set_at end,
+            photos = ${photos}, items = ${JSON.stringify(items)}::jsonb, hours = ${hours}, service_area = ${serviceArea}, price_note = ${priceNote},
+            consent_confirmed = ${consent}, is_active = ${f.get('is_active') === 'on'}, embedding = coalesce(${embedding}::vector, embedding)
           where id = ${id} and owner_id = ${uid} returning id`
-      : await sql`insert into listings (owner_id, kind, title, category, description, city, offer, photos, consent_confirmed, embedding)
-          values (${uid}, ${kind}, ${title}, ${category}, ${description}, ${city}, ${offer}, ${photos}, ${consent}, ${embedding}::vector)
+      : await sql`insert into listings (owner_id, kind, title, category, description, city, offer, offer_until, offer_set_at, photos, items,
+            hours, service_area, price_note, consent_confirmed, embedding)
+          values (${uid}, ${kind}, ${title}, ${category}, ${description}, ${city}, ${offer}, ${offerUntil}::date, ${offer ? new Date().toISOString() : null},
+            ${photos}, ${JSON.stringify(items)}::jsonb, ${hours}, ${serviceArea}, ${priceNote}, ${consent}, ${embedding}::vector)
           returning id`
   } catch {
     return { ok: false, error: t(lang, 'error_generic') }
@@ -130,8 +161,8 @@ export async function saveListing(_: Result, f: FormData): Promise<Result> {
 
 export async function deleteListing(id: string) {
   const { uid } = await me()
-  const [gone] = await sql<{ photos: string[] }>`delete from listings where id = ${id} and owner_id = ${uid} returning photos`
-  if (gone?.photos.length && mediaEnabled()) after(() => deleteMedia(gone.photos))
+  const [gone] = await sql<{ photos: string[]; items: Item[] }>`delete from listings where id = ${id} and owner_id = ${uid} returning photos, items`
+  if (gone && mediaEnabled()) after(() => deleteMedia(listingMedia(gone)))
   revalidatePath('/me')
   redirect('/me')
 }
@@ -144,6 +175,24 @@ export async function draftDescriptionAction(input: { title: string; kind: strin
 export async function suggestCategoryAction(text: string) {
   await me()
   return suggestCategory(text, await sql<{ slug: string; name: string }>`select slug, name from categories`)
+}
+
+/** "Vouch": I know this business is good. The database refuses a vouch for your own listing. */
+export async function toggleVouch(listingId: string, on: boolean) {
+  const { uid } = await me()
+  if (!UUID.test(listingId)) return
+  if (on) await sql`insert into vouches (user_id, listing_id) select ${uid}, id from listings where id = ${listingId} and owner_id <> ${uid} on conflict do nothing`
+  else await sql`delete from vouches where user_id = ${uid} and listing_id = ${listingId}`
+  revalidatePath(`/l/${listingId}`)
+}
+
+/** One view, counted from the listing page in a colleague's browser (owners and link prefetches never count). */
+export async function viewListing(listingId: string) {
+  const { uid } = await me()
+  if (!UUID.test(listingId)) return
+  await sql`insert into listing_views (listing_id, day, views)
+    select id, ist_today(), 1 from listings where id = ${listingId} and owner_id <> ${uid}
+    on conflict (listing_id, day) do update set views = listing_views.views + 1`
 }
 
 export async function toggleSave(listingId: string, save: boolean) {
@@ -347,6 +396,8 @@ export async function acceptQuote(messageId: number) {
     const body = `${profile.name} accepted your quote of ₹${m.quote_amount_inr}`
     after(() => notify([m.sender_id], { kind: 'quote', body, link: `/chats/${m.connection_id}` }, { email: { subject: body, text: body } }))
     revalidatePath(`/chats/${m.connection_id}`) // the "Deal done" form pre-fills from the accepted quote
+    const [c] = await sql<{ request_id: string | null }>`select request_id from connections where id = ${m.connection_id}`
+    if (c?.request_id) revalidatePath(`/requests/${c.request_id}`) // the quote comparison panel
   }
 }
 
@@ -427,8 +478,8 @@ export async function removeContent(table: 'listings' | 'requests' | 'replies', 
   const { profile } = await me()
   if (!profile.is_admin) return
   if (table === 'listings') {
-    const [gone] = await sql<{ photos: string[] }>`delete from listings where id = ${id} returning photos`
-    if (gone?.photos.length && mediaEnabled()) after(() => deleteMedia(gone.photos))
+    const [gone] = await sql<{ photos: string[]; items: Item[] }>`delete from listings where id = ${id} returning photos, items`
+    if (gone && mediaEnabled()) after(() => deleteMedia(listingMedia(gone)))
   } else if (table === 'requests') await sql`delete from requests where id = ${id}`
   else if (table === 'replies') await sql`delete from replies where id = ${id}`
   revalidatePath('/admin')

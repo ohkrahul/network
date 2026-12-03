@@ -73,6 +73,21 @@ try {
   assert.equal((await one('select closed_at from connections where id = $1', [C])).closed_at, null)
   ok('reopening clears closed_at')
 
+  await throws('vouch own listing', `insert into vouches (user_id, listing_id) values ($1, $2)`, [A, L], /own listing/)
+  await db.query('insert into vouches (user_id, listing_id) values ($1, $2)', [B, L])
+  assert.equal((await one('select vouch_count from listing_cards where id = $1', [L])).vouch_count, 1)
+  ok("vouches: one per colleague, never for your own listing")
+
+  await db.query(`update listings set offer = '10% off', offer_until = ist_today() - 1 where id = $1`, [L])
+  assert.equal((await one('select offer from listing_cards where id = $1', [L])).offer, null)
+  await db.query(`update listings set offer_until = ist_today() + 3 where id = $1`, [L])
+  const live = await one('select offer, offer_days_left from listing_cards where id = $1', [L])
+  assert.equal(live.offer, '10% off'); assert.equal(live.offer_days_left, 3)
+  await throws('13 catalogue items', `update listings set items = (select jsonb_agg(jsonb_build_object('name', g)) from generate_series(1, 13) g) where id = $1`, [L], /check/)
+  await db.query(`update listings set items = '[{"name": "Pooja thali set", "price_inr": 4500}]' where id = $1`, [L])
+  assert.ok((await hits('thali')).includes(L))
+  ok('offers end on their date; catalogue (max 12) is searchable')
+
   await throws('outbox outside email', `insert into email_outbox (to_email, subject, body) values ('x@gmail.com', 's', 'b')`, [], /check/)
   const O = (await one(`insert into email_outbox (to_email, subject, body) values ('b@tsbi.in', 'Hi', 'Body') returning id`)).id
   const claim = () => db.query('update email_outbox set attempts = attempts + 1 where id = $1 and sent_at is null returning id', [O])
