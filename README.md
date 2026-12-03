@@ -42,7 +42,7 @@ Put these in `.env.local` locally and in the Vercel project settings for deploym
 |---|---|
 | `DATABASE_URL` | Postgres connection string (set by the Neon integration on Vercel) |
 | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | Sign-in session secret and the site's public URL |
-| `CLOUDINARY_URL` | `cloudinary://<key>:<secret>@<cloud>`. Empty = uploads are hidden. |
+| `CLOUDINARY_URL` | `cloudinary://<key>:<secret>@<cloud>`; the key needs upload (create) permission. Empty = uploads are hidden. |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web push keys (`npx web-push generate-vapid-keys`) |
 | `APP_URL` | Public URL of the site, used in email links |
 | `MAIL_PROVIDER`, `MAIL_FROM`, `OUTLOOK_SMTP_*` / `GMAIL_SMTP_*` | Mailbox that sends sign-in codes, alerts and the Monday digest. Empty = print to the console. |
@@ -55,4 +55,5 @@ Put these in `.env.local` locally and in the Vercel project settings for deploym
 - `app/actions.ts` – every server action; who may do what is checked in each query
 - `app/(app)/` – the signed-in pages; `app/api/pulse` and `app/api/chats/[id]` – polled for alerts and chat messages
 - `app/api/digest/route.ts` – Monday 9:00 IST digest, run by Vercel Schedules (`vercel.json`)
+- `lib/notify.ts` + `app/api/queues/email` – alert and digest emails: written to `email_outbox`, queued on Vercel Queues at 25 a minute (under Outlook's limit), sent once each with retries. Sign-in codes are sent straight away.
 - `lib/i18n.ts` – English and Hindi text

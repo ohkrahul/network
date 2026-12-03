@@ -7,6 +7,22 @@ import { removeContent, setChecked } from '@/app/actions'
 import { Button } from '@/components/ui/button'
 
 // The concierge's weekly queue. English only: one or two people use it.
+function Block({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+  return (
+  <section className="space-y-3">
+    <div>
+      <h2 className="text-xl font-semibold">{title}</h2>
+      <p className="text-sm text-muted-foreground">{hint}</p>
+    </div>
+    {children}
+  </section>
+)
+}
+
+function Empty() {
+  return <p className="text-muted-foreground">Nothing here.</p>
+}
+
 export default async function AdminPage() {
   const { uid, profile } = await me()
   if (!profile.is_admin) notFound()
@@ -31,16 +47,6 @@ export default async function AdminPage() {
   const who = (id: string | null) => (id ? `${people[id]?.name || 'Someone'} (${email[id] ?? ''})` : 'Former colleague')
   const date = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
 
-  const Block = ({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) => (
-    <section className="space-y-3">
-      <div>
-        <h2 className="text-xl font-semibold">{title}</h2>
-        <p className="text-sm text-muted-foreground">{hint}</p>
-      </div>
-      {children}
-    </section>
-  )
-  const Empty = () => <p className="text-muted-foreground">Nothing here.</p>
 
   return (
     <div className="space-y-12">

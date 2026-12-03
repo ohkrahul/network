@@ -71,12 +71,12 @@ export default async function ImpactPage() {
                       className="h-5 rounded-r-[4px]"
                       style={{ width: `${(c.connections / max) * 100}%`, minWidth: 4, background: C1 }}
                       role="img"
-                      aria-label={`${c.connections} ${t(lang, 't_connections')}`}
+                      aria-label={`${t(lang, 't_connections')}: ${c.connections}`}
                     />
                     <span className="text-sm tabular-nums">{c.connections}</span>
                   </div>
                   <span className="col-start-2 text-sm text-muted-foreground tabular-nums sm:col-start-auto sm:text-right">
-                    {c.deals} {t(lang, 't_deals').toLowerCase()}
+                    {t(lang, 't_deals')}: {c.deals}
                     {c.value_inr > 0 && `, ${inr(c.value_inr)}`}
                   </span>
                 </li>
@@ -151,8 +151,8 @@ function Monthly({ months, lang }: { months: Summary['monthly']; lang: Lang }) {
         <div className="flex h-48 items-end gap-3 sm:gap-5">
           {months.map((m) => (
             <div key={m.month} className="flex h-full max-w-24 flex-1 items-end gap-0.5">
-              <Bar v={m.connections} color={C1} label={`${monthLabel(m.month)}: ${m.connections} ${t(lang, 't_connections')}`} />
-              <Bar v={m.deals} color={C2} label={`${monthLabel(m.month)}: ${m.deals} ${t(lang, 't_deals')}, ${inr(m.value_inr)}`} />
+              <Bar v={m.connections} color={C1} label={`${monthLabel(m.month)}, ${t(lang, 't_connections')}: ${m.connections}`} />
+              <Bar v={m.deals} color={C2} label={`${monthLabel(m.month)}, ${t(lang, 't_deals')}: ${m.deals}, ${inr(m.value_inr)}`} />
             </div>
           ))}
         </div>
@@ -165,8 +165,7 @@ function Monthly({ months, lang }: { months: Summary['monthly']; lang: Lang }) {
         ))}
       </div>
       <p className="text-sm text-muted-foreground">
-        {monthLabel(last.month)}: {last.connections} {t(lang, 't_connections').toLowerCase()}, {last.deals}{' '}
-        {t(lang, 't_deals').toLowerCase()}, {inr(last.value_inr)}
+        {monthLabel(last.month)}: {t(lang, 't_connections')} {last.connections}, {t(lang, 't_deals')} {last.deals}, {inr(last.value_inr)}
       </p>
       <details className="text-sm">
         <summary className="cursor-pointer text-primary underline-offset-4 hover:underline">{t(lang, 'table')}</summary>

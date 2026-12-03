@@ -226,7 +226,7 @@ const en = {
   table: 'Show as table',
 
   digest_subject: 'This week on TSBI Network',
-  digest_wins: 'Last week colleagues closed {deals} deals worth {value} with each other.',
+  digest_wins: 'Deals between colleagues last week: {deals}, worth {value} in all.',
   digest_requests: 'Open requests you might help with',
   digest_new: 'New on the network',
   digest_off: 'To stop this email, switch it off on your Me page: {url}',
@@ -463,7 +463,7 @@ const hi: Record<Key, string> = {
   table: 'तालिका में देखें',
 
   digest_subject: 'इस हफ़्ते TSBI Network पर',
-  digest_wins: 'पिछले हफ़्ते सहकर्मियों ने आपस में {value} की {deals} डील कीं।',
+  digest_wins: 'पिछले हफ़्ते सहकर्मियों के बीच डील: {deals}, कुल {value}।',
   digest_requests: 'खुली रिक्वेस्ट जिनमें आप मदद कर सकते हैं',
   digest_new: 'नेटवर्क पर नया',
   digest_off: 'यह ईमेल बंद करने के लिए अपने "मैं" पेज पर इसे बंद करें: {url}',

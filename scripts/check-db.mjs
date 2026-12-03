@@ -73,6 +73,14 @@ try {
   assert.equal((await one('select closed_at from connections where id = $1', [C])).closed_at, null)
   ok('reopening clears closed_at')
 
+  await throws('outbox outside email', `insert into email_outbox (to_email, subject, body) values ('x@gmail.com', 's', 'b')`, [], /check/)
+  const O = (await one(`insert into email_outbox (to_email, subject, body) values ('b@tsbi.in', 'Hi', 'Body') returning id`)).id
+  const claim = () => db.query('update email_outbox set attempts = attempts + 1 where id = $1 and sent_at is null returning id', [O])
+  assert.equal((await claim()).rowCount, 1)
+  await db.query('update email_outbox set sent_at = now() where id = $1', [O])
+  assert.equal((await claim()).rowCount, 0)
+  ok('email outbox: TSBI addresses only, and a sent email is never claimed again')
+
   await db.query('delete from "user" where id = $1', [A])
   assert.equal((await one('select count(*)::int c from listings where id = $1', [L])).c, 0)
   assert.equal((await one('select helper_id from connections where id = $1', [C])).helper_id, null)

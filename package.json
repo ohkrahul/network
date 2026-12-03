@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@vercel/queue": "0.11.1",
     "@vercel/schedules": "0.0.3",
     "ai": "^7.0.188",
     "better-auth": "1.7.29",

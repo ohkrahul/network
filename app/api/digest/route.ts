@@ -1,6 +1,6 @@
 import { handleSchedule } from '@vercel/schedules'
 import { sql } from '@/lib/db'
-import { sendEmail } from '@/lib/notify'
+import { queueEmails } from '@/lib/notify'
 import { asLang, inr, t } from '@/lib/i18n'
 
 // Monday 9:00 IST (vercel.json). A private function target: on Vercel only the scheduler can call it.
@@ -23,6 +23,7 @@ export const POST = handleSchedule(async ({ scheduledAt }) => {
   const deals = wins.length
   const value = wins.reduce((s, w) => s + (w.value_inr ?? 0), 0)
 
+  const digests: { to: string; subject: string; text: string }[] = []
   for (const p of people) {
     const lang = asLang(p.lang)
     const myCats = new Set(active.filter((l) => l.owner_id === p.id).map((l) => l.category))
@@ -36,13 +37,9 @@ export const POST = handleSchedule(async ({ scheduledAt }) => {
       news.length ? `${t(lang, 'digest_new')}\n${news.map((l) => `- ${l.title}: ${app}/l/${l.id}`).join('\n')}` : '',
       t(lang, 'digest_off', { url: `${app}/me` }),
     ]
-    try {
-      await sendEmail(p.email, t(lang, 'digest_subject'), parts.filter(Boolean).join('\n\n'))
-    } catch (e) {
-      console.error('digest email failed', p.id, e)
-    }
-    // ponytail: Outlook allows 30 emails a minute, so ~140 digests fit in one 5-minute run.
-    // Past that, add a second schedule for the rest or move to a transactional email service.
-    if (process.env.MAIL_PROVIDER) await new Promise((r) => setTimeout(r, 2100))
+    digests.push({ to: p.email, subject: t(lang, 'digest_subject'), text: parts.filter(Boolean).join('\n\n') })
   }
+  // The queue spreads these under Outlook's per-minute limit, so any number of people works.
+  await queueEmails(digests)
+  await sql`delete from email_outbox where sent_at < now() - interval '30 days'`
 })

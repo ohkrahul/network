@@ -1,3 +1,4 @@
+import { createElement } from 'react'
 import {
   Building2Icon,
   CarIcon,
@@ -21,6 +22,7 @@ import {
   UtensilsCrossedIcon,
   WrenchIcon,
   type LucideIcon,
+  type LucideProps,
 } from 'lucide-react'
 
 // One icon per category (slugs from db/migrations), like a directory's category grid.
@@ -48,3 +50,8 @@ const ICONS: Record<string, LucideIcon> = {
 }
 
 export const categoryIcon = (slug?: string | null): LucideIcon => (slug && ICONS[slug]) || StoreIcon
+
+/** The icon for a category slug (a stable component, safe to use while rendering). */
+export function CategoryIcon({ slug, ...props }: { slug?: string | null } & LucideProps) {
+  return createElement(categoryIcon(slug), props) // a fixed icon from the table above, not a new component
+}

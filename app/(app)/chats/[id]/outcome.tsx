@@ -1,9 +1,9 @@
 'use client'
 
-import { useActionState, useEffect, useState } from 'react'
+import { useActionState, useState } from 'react'
 import { FlagIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { reportChat, setOutcome } from '@/app/actions'
+import { reportChat, setOutcome, type Result } from '@/app/actions'
 import { inr, type Key } from '@/lib/i18n'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,19 @@ const BANDS = [
   { label: '₹5L+', value: 500000 },
 ]
 
+/** One-tap outcome ("Still talking", "Didn't happen"). */
+function Quick(p: { action: (f: FormData) => void; pending: boolean; connectionId: string; current: string; status: string; label: string }) {
+  return (
+    <form action={p.action}>
+      <input type="hidden" name="connection_id" value={p.connectionId} />
+      <input type="hidden" name="status" value={p.status} />
+      <Button variant={p.current === p.status ? 'secondary' : 'outline'} disabled={p.pending}>
+        {p.label}
+      </Button>
+    </form>
+  )
+}
+
 export function Outcome(props: {
   connectionId: string
   status: string
@@ -32,23 +45,15 @@ export function Outcome(props: {
   labels: Record<Key, string>
 }) {
   const { connectionId, labels: l } = props
-  const [state, action, pending] = useActionState(setOutcome, null)
   const [open, setOpen] = useState(false)
+  const [, action, pending] = useActionState(async (prev: Result, f: FormData) => {
+    const r = await setOutcome(prev, f)
+    if (r?.ok) setOpen(false)
+    if (r?.error) toast.error(r.error)
+    return r
+  }, null)
   const [value, setValue] = useState(props.defaults.value?.toString() ?? '')
-  useEffect(() => {
-    if (state?.ok) setOpen(false)
-    if (state?.error) toast.error(state.error)
-  }, [state])
 
-  const Quick = ({ status, label }: { status: string; label: string }) => (
-    <form action={action}>
-      <input type="hidden" name="connection_id" value={connectionId} />
-      <input type="hidden" name="status" value={status} />
-      <Button variant={props.status === status ? 'secondary' : 'outline'} disabled={pending}>
-        {label}
-      </Button>
-    </form>
-  )
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-secondary/70 p-3">
@@ -103,21 +108,22 @@ export function Outcome(props: {
           </form>
         </DialogContent>
       </Dialog>
-      <Quick status="talking" label={l.still_talking} />
-      <Quick status="closed_lost" label={l.didnt_happen} />
+      <Quick action={action} pending={pending} connectionId={connectionId} current={props.status} status="talking" label={l.still_talking} />
+      <Quick action={action} pending={pending} connectionId={connectionId} current={props.status} status="closed_lost" label={l.didnt_happen} />
     </div>
   )
 }
 
 export function ReportDialog({ connectionId, labels: l }: { connectionId: string; labels: Record<Key, string> }) {
-  const [state, action, pending] = useActionState(reportChat, null)
   const [open, setOpen] = useState(false)
-  useEffect(() => {
-    if (state?.ok) {
+  const [state, action, pending] = useActionState(async (prev: Result, f: FormData) => {
+    const r = await reportChat(prev, f)
+    if (r?.ok) {
       setOpen(false)
       toast(l.reported)
     }
-  }, [state, l.reported])
+    return r
+  }, null)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>

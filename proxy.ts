@@ -16,5 +16,5 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Pages only: not Next's assets, sign-in, the digest job, or any file (a path with a dot: icons, media, sw.js).
-  matcher: ['/((?!_next/static|_next/image|api/auth|api/digest|.*\\..*).*)'],
+  matcher: ['/((?!_next/static|_next/image|api/auth|api/digest|api/queues|.*\\..*).*)'],
 }

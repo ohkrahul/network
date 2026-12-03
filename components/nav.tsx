@@ -25,6 +25,36 @@ type Labels = Record<
   string
 >
 
+function Count({ n, className }: { n?: number; className?: string }) {
+  if (!n) return null
+  return (
+    <span className={cn('min-w-5 rounded-full bg-primary px-1.5 text-center text-xs leading-5 font-semibold text-primary-foreground', className)}>
+      {n > 99 ? '99+' : n}
+    </span>
+  )
+}
+
+function Bell({ label, count, current }: { label: string; count: number; current: boolean }) {
+  return (
+    <Link
+      href="/alerts"
+      aria-label={`${label}${count ? ` (${count})` : ''}`}
+      className={cn('relative inline-flex size-10 items-center justify-center rounded-lg hover:bg-muted', current && 'bg-muted')}
+    >
+      <BellIcon className="size-5" />
+      <Count n={count} className="absolute -top-0.5 -right-0.5" />
+    </Link>
+  )
+}
+
+function Wordmark({ size }: { size: 'sm' | 'md' }) {
+  return (
+    <Link href="/" aria-label="TSBI Network home" className="rounded-md">
+      <Brand size={size} />
+    </Link>
+  )
+}
+
 export function Nav(props: {
   isAdmin: boolean
   labels: Labels
@@ -35,17 +65,21 @@ export function Nav(props: {
   const pathname = usePathname()
   const router = useRouter()
   const [alerts, setAlerts] = useState(props.initialAlerts)
-  const [unread, setUnread] = useState(() => new Set(props.initialUnread))
-  const path = useRef(pathname)
-
+  const [unreadIds, setUnreadIds] = useState(props.initialUnread)
   // Server counts win after each navigation (they include reads done on the server).
-  useEffect(() => setAlerts(props.initialAlerts), [props.initialAlerts])
-  useEffect(() => setUnread(new Set(props.initialUnread)), [props.initialUnread])
+  const [fromServer, setFromServer] = useState([props.initialAlerts, props.initialUnread] as const)
+  if (fromServer[0] !== props.initialAlerts || fromServer[1] !== props.initialUnread) {
+    setFromServer([props.initialAlerts, props.initialUnread])
+    setAlerts(props.initialAlerts)
+    setUnreadIds(props.initialUnread)
+  }
+  // What's on screen counts as read: the open chat, and every alert while on /alerts.
+  const openChat = pathname.match(/^\/chats\/([^/]+)/)?.[1]
+  const shownAlerts = pathname === '/alerts' ? 0 : alerts
+  const unread = unreadIds.filter((id) => id !== openChat)
+  const path = useRef(pathname)
   useEffect(() => {
     path.current = pathname
-    const open = pathname.match(/^\/chats\/([^/]+)/)?.[1]
-    if (open) setUnread((s) => (s.has(open) ? new Set([...s].filter((id) => id !== open)) : s))
-    if (pathname === '/alerts') setAlerts(0)
   }, [pathname])
 
   // Near-live: every 20 seconds while the tab is visible, fetch the alert count and unread chats,
@@ -61,13 +95,12 @@ export function Nav(props: {
       if (lastAlert.current !== null)
         for (const n of d.fresh) toast(n.body, { action: { label: l.alerts, onClick: () => router.push(n.link) } })
       lastAlert.current = d.last
-      setAlerts(path.current === '/alerts' ? 0 : d.alerts)
+      setAlerts(d.alerts)
       const open = path.current.match(/^\/chats\/([^/]+)/)?.[1]
-      const unreadNow = d.unread.filter((id) => id !== open)
-      const fresh = unreadNow.filter((id) => !knownUnread.current.has(id))
+      const fresh = d.unread.filter((id) => id !== open && !knownUnread.current.has(id))
       if (fresh.length) toast(l.new_message, { action: { label: l.chats, onClick: () => router.push(`/chats/${fresh[0]}`) } })
-      knownUnread.current = new Set(unreadNow)
-      setUnread(new Set(unreadNow))
+      knownUnread.current = new Set(d.unread)
+      setUnreadIds(d.unread)
     }
     pulse()
     const timer = setInterval(pulse, 20_000)
@@ -81,7 +114,7 @@ export function Nav(props: {
   const items = [
     { href: '/', label: l.search, icon: SearchIcon, tab: true },
     { href: '/requests', label: l.requests, icon: HandHelpingIcon, tab: true },
-    { href: '/chats', label: l.chats, icon: MessagesSquareIcon, tab: true, count: unread.size },
+    { href: '/chats', label: l.chats, icon: MessagesSquareIcon, tab: true, count: unread.length },
     { href: '/offers', label: l.offers, icon: TagIcon },
     { href: '/impact', label: l.impact, icon: ChartColumnIcon },
     { href: '/me', label: l.me, icon: UserIcon, tab: true },
@@ -91,45 +124,13 @@ export function Nav(props: {
   const active = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href))
   const more = items.filter((i) => !i.tab)
 
-  const Count = ({ n, className }: { n?: number; className?: string }) =>
-    n ? (
-      <span
-        className={cn(
-          'min-w-5 rounded-full bg-primary px-1.5 text-center text-xs leading-5 font-semibold text-primary-foreground',
-          className,
-        )}
-      >
-        {n > 99 ? '99+' : n}
-      </span>
-    ) : null
-
-  const Bell = () => (
-    <Link
-      href="/alerts"
-      aria-label={`${l.alerts}${alerts ? ` (${alerts})` : ''}`}
-      className={cn(
-        'relative inline-flex size-10 items-center justify-center rounded-lg hover:bg-muted',
-        pathname === '/alerts' && 'bg-muted',
-      )}
-    >
-      <BellIcon className="size-5" />
-      <Count n={alerts} className="absolute -top-0.5 -right-0.5" />
-    </Link>
-  )
-
-  const Wordmark = ({ size }: { size: 'sm' | 'md' }) => (
-    <Link href="/" aria-label="TSBI Network home" className="rounded-md">
-      <Brand size={size} />
-    </Link>
-  )
-
   return (
     <>
       {/* Laptop and desktop: sidebar */}
       <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-background px-4 py-6 lg:flex">
         <div className="flex items-center justify-between gap-2 px-2">
           <Wordmark size="md" />
-          <Bell />
+          <Bell label={l.alerts} count={shownAlerts} current={pathname === '/alerts'} />
         </div>
         <p className="mt-3 px-2 text-xs leading-snug text-muted-foreground">{l.tagline}</p>
         <nav className="mt-6 flex flex-col gap-0.5">
@@ -154,7 +155,7 @@ export function Nav(props: {
       {/* Phone and tablet: top bar */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/95 px-4 backdrop-blur lg:hidden">
         <Wordmark size="sm" />
-        <Bell />
+        <Bell label={l.alerts} count={shownAlerts} current={pathname === '/alerts'} />
       </header>
 
       {/* Phone and tablet: bottom tabs */}

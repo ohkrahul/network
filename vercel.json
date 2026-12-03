@@ -1,13 +1,21 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": [
-    "iad1"
+    "sin1"
   ],
   "functions": {
     "app/api/digest/route.ts": {
       "experimentalTriggers": [
         {
           "type": "schedule/v1beta"
+        }
+      ]
+    },
+    "app/api/queues/email/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "emails"
         }
       ]
     }

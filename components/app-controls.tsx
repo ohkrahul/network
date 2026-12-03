@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useEffect, useState, useTransition } from 'react'
+import { useActionState, useEffect, useState, useTransition, useSyncExternalStore } from 'react'
 import { BellIcon, BellOffIcon, DownloadIcon } from 'lucide-react'
 import { deleteAccount, removePushSubscription, savePushSubscription, setPref } from '@/app/actions'
 import { Button } from '@/components/ui/button'
@@ -9,21 +9,29 @@ import { Switch } from '@/components/ui/switch'
 
 type InstallEvent = Event & { prompt: () => Promise<void> }
 
+/** A fact about this browser that doesn't change while the page is open; `server` is used while rendering on the server. */
+const noSubscribe = () => () => {}
+const useBrowser = <T,>(read: () => T, server: T) => useSyncExternalStore(noSubscribe, read, () => server)
+
 /** "Install the app": Chrome/Edge/Android get the native prompt; iPhone gets instructions. */
 export function InstallApp({ label, iosHint, installedLabel }: { label: string; iosHint: string; installedLabel: string }) {
   const [prompt, setPrompt] = useState<InstallEvent | null>(null)
-  const [installed, setInstalled] = useState(false)
-  const [ios, setIos] = useState(false)
+  const [justInstalled, setJustInstalled] = useState(false)
+  const standalone = useBrowser(() => window.matchMedia('(display-mode: standalone)').matches, false)
+  const ios = useBrowser(() => /iphone|ipad|ipod/i.test(navigator.userAgent), false)
+  const installed = standalone || justInstalled
   useEffect(() => {
-    setInstalled(window.matchMedia('(display-mode: standalone)').matches)
-    setIos(/iphone|ipad|ipod/i.test(navigator.userAgent))
     const onPrompt = (e: Event) => {
       e.preventDefault()
       setPrompt(e as InstallEvent)
     }
+    const onInstalled = () => setJustInstalled(true)
     window.addEventListener('beforeinstallprompt', onPrompt)
-    window.addEventListener('appinstalled', () => setInstalled(true))
-    return () => window.removeEventListener('beforeinstallprompt', onPrompt)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
   }, [])
 
   if (installed) return <p className="text-sm text-leaf">{installedLabel}</p>
@@ -43,16 +51,16 @@ const b64 = (s: string) => {
 
 /** Web push on this device. Works on Android, desktop, and iPhone once the app is installed. */
 export function PushToggle({ on, off, unsupported }: { on: string; off: string; unsupported: string }) {
-  const [supported, setSupported] = useState(true)
+  const supported = useBrowser(() => 'serviceWorker' in navigator && 'PushManager' in window, true)
   const [sub, setSub] = useState<PushSubscription | null>(null)
   const [pending, start] = useTransition()
   useEffect(() => {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return setSupported(false)
+    if (!supported) return
     navigator.serviceWorker
       .register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .then((reg) => reg.pushManager.getSubscription())
       .then(setSub)
-  }, [])
+  }, [supported])
 
   if (!supported) return <p className="text-sm text-muted-foreground">{unsupported}</p>
   return sub ? (

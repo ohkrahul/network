@@ -4,7 +4,7 @@ import { BadgeCheckIcon, MapPinIcon, PencilIcon, TagIcon } from 'lucide-react'
 import { me } from '@/lib/session'
 import { sql } from '@/lib/db'
 import { media } from '@/lib/media'
-import { categoryIcon } from '@/lib/category-icons'
+import { CategoryIcon } from '@/lib/category-icons'
 import { t, type Key } from '@/lib/i18n'
 import { deleteListing } from '@/app/actions'
 import { ListingActions } from '@/components/listing-actions'
@@ -32,14 +32,13 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
   ])
   const photos = media(l.photos)
   const mine = l.owner_id === uid
-  const CatIcon = categoryIcon(l.category)
 
   return (
     <article className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:gap-12">
       <div className="min-w-0 space-y-8">
       {l.photos.length === 0 && (
         <div className="flex h-40 items-center justify-center rounded-xl bg-accent/60 text-primary">
-          <CatIcon className="size-12" strokeWidth={1.4} aria-hidden />
+          <CategoryIcon slug={l.category} className="size-12" strokeWidth={1.4} aria-hidden />
         </div>
       )}
       {l.photos.length > 0 && (

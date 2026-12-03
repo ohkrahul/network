@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { BadgeCheckIcon, MapPinIcon } from 'lucide-react'
 import { t, type Key, type Lang } from '@/lib/i18n'
-import { categoryIcon } from '@/lib/category-icons'
+import { CategoryIcon } from '@/lib/category-icons'
 import { Badge } from '@/components/ui/badge'
 
 export type ListingLite = {
@@ -22,7 +22,6 @@ export const LISTING_GRID = 'grid gap-3 sm:grid-cols-2 2xl:grid-cols-3'
 
 /** One directory entry: shop photo (or its category's icon), name, who and where, any TSBI offer. */
 export function ListingRow({ l, owner, thumb, lang }: { l: ListingLite; owner?: string; thumb?: string; lang: Lang }) {
-  const Icon = categoryIcon(l.category)
   return (
     <li>
       <Link
@@ -35,7 +34,7 @@ export function ListingRow({ l, owner, thumb, lang }: { l: ListingLite; owner?: 
             <img src={thumb} alt="" className="size-full object-cover" />
           ) : (
             <div className="flex size-full items-center justify-center bg-accent text-primary">
-              <Icon className="size-8" strokeWidth={1.6} aria-hidden />
+              <CategoryIcon slug={l.category} className="size-8" strokeWidth={1.6} aria-hidden />
             </div>
           )}
         </div>

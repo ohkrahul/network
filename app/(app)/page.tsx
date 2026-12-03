@@ -10,7 +10,7 @@ import { RequestRow, type RequestLite } from '@/components/request-row'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { categoryIcon } from '@/lib/category-icons'
+import { CategoryIcon } from '@/lib/category-icons'
 
 type Hit = { kind: string; id: string; title: string; snippet: string; category: string; city: string; parent_id: string | null }
 
@@ -91,7 +91,6 @@ export default async function Home(props: PageProps<'/'>) {
             </h2>
             <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {categories.map((c) => {
-                const Icon = categoryIcon(c.slug)
                 return (
                   <li key={c.slug}>
                     <Link
@@ -99,7 +98,7 @@ export default async function Home(props: PageProps<'/'>) {
                       className="group flex h-full items-center gap-3 rounded-xl border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-accent/30"
                     >
                       <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-accent text-primary group-hover:bg-primary group-hover:text-primary-foreground">
-                        <Icon className="size-5" strokeWidth={1.8} aria-hidden />
+                        <CategoryIcon slug={c.slug} className="size-5" strokeWidth={1.8} aria-hidden />
                       </span>
                       <span className="text-[0.95rem] leading-tight font-medium text-ink">{lang === 'hi' ? c.name_hi : c.name}</span>
                     </Link>

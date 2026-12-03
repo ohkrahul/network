@@ -12,6 +12,20 @@ import { BadgeList } from '@/components/badge-list'
 import { DeleteAccount, InstallApp, PrefSwitch, PushToggle } from '@/components/app-controls'
 import { Button } from '@/components/ui/button'
 
+function Section({ id, title, children, action }: { id: string; title: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+  <section aria-labelledby={id} className="space-y-4">
+    <div className="flex items-center justify-between gap-3">
+      <h2 id={id} className="text-xl font-semibold">
+        {title}
+      </h2>
+      {action}
+    </div>
+    {children}
+  </section>
+)
+}
+
 export default async function MePage() {
   const { uid, profile, lang } = await me()
   const [mine, requests, saved, [{ badges }]] = await Promise.all([
@@ -24,17 +38,6 @@ export default async function MePage() {
   const names = await namesFor(saved.map((l) => l.owner_id))
   const thumbs = thumbUrls([...mine, ...saved].map((l) => l.photos[0]))
 
-  const Section = ({ id, title, children, action }: { id: string; title: string; children: React.ReactNode; action?: React.ReactNode }) => (
-    <section aria-labelledby={id} className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id={id} className="text-xl font-semibold">
-          {title}
-        </h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  )
 
   return (
     <div className="grid gap-12 lg:grid-cols-[1fr_20rem] lg:items-start">
