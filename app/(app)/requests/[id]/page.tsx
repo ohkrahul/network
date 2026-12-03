@@ -1,0 +1,145 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { LockIcon, MapPinIcon } from 'lucide-react'
+import { me, namesFor, signed } from '@/lib/supabase'
+import { inr, t } from '@/lib/i18n'
+import { closeRequest, startChat } from '@/app/actions'
+import { ListingRow, LISTING_COLUMNS, type ListingLite } from '@/components/listing-row'
+import { StatusBadge, UrgencyBadge } from '@/components/request-row'
+import { ReplyForm } from '@/components/reply-form'
+import { ShareButton } from '@/components/listing-actions'
+import { Button } from '@/components/ui/button'
+
+export default async function RequestPage(props: PageProps<'/requests/[id]'>) {
+  const { supabase, uid, lang } = await me()
+  const { id } = await props.params
+  const { data: r } = await supabase.from('requests').select('*').eq('id', id).maybeSingle()
+  if (!r) notFound()
+
+  const [{ data: replies }, { data: matches }, { data: myListings }] = await Promise.all([
+    supabase.from('replies').select('id, author_id, body, listing_id, created_at').eq('request_id', id).order('created_at'),
+    supabase
+      .from('listings')
+      .select(LISTING_COLUMNS)
+      .eq('category', r.category)
+      .eq('is_active', true)
+      .neq('owner_id', r.requester_id)
+      .order('checked', { ascending: false })
+      .limit(6),
+    supabase.from('listings').select('id, title').eq('owner_id', uid).eq('is_active', true),
+  ])
+  const ls = (matches ?? []) as ListingLite[]
+  const attached = [...new Set((replies ?? []).map((x) => x.listing_id).filter(Boolean))] as string[]
+  const { data: attachedRows } = attached.length
+    ? await supabase.from('listings').select('id, title').in('id', attached)
+    : { data: [] }
+  const listingTitle = Object.fromEntries((attachedRows ?? []).map((x) => [x.id, x.title]))
+  const [names, thumbs] = await Promise.all([
+    namesFor([r.requester_id, ...(replies ?? []).map((x) => x.author_id), ...ls.map((l) => l.owner_id)]),
+    signed('listing-photos', ls.map((l) => l.photos[0]).filter(Boolean)),
+  ])
+  const mine = r.requester_id === uid
+  const fmt = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+
+  return (
+    <div className="grid gap-10 lg:grid-cols-[1fr_20rem] lg:items-start">
+      <article className="space-y-8">
+        <header className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <UrgencyBadge urgency={r.urgency} lang={lang} />
+            <StatusBadge status={r.status} lang={lang} />
+          </div>
+          <h1 className="font-heading text-3xl leading-tight sm:text-4xl">{r.title}</h1>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
+            <Link href={`/u/${r.requester_id}`} className="font-medium text-foreground underline-offset-4 hover:underline">
+              {t(lang, 'r_posted_by', { name: names[r.requester_id]?.name || t(lang, 'someone') })}
+            </Link>
+            {r.city && (
+              <span className="inline-flex items-center gap-1">
+                <MapPinIcon className="size-4" aria-hidden /> {r.city}
+              </span>
+            )}
+            {r.budget_inr != null && (
+              <span>
+                {t(lang, 'budget')} {inr(r.budget_inr)}
+              </span>
+            )}
+            <time dateTime={r.created_at}>{fmt(r.created_at)}</time>
+          </div>
+          {r.details && <p className="max-w-prose text-lg leading-relaxed whitespace-pre-line">{r.details}</p>}
+        </header>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {mine ? (
+            <>
+              <p className="mr-auto text-muted-foreground">{t(lang, 'your_request')}</p>
+              {r.status !== 'closed' && (
+                <form action={closeRequest.bind(null, r.id)}>
+                  <Button variant="outline">{t(lang, 'mark_closed')}</Button>
+                </form>
+              )}
+            </>
+          ) : (
+            <form action={startChat.bind(null, { requestId: r.id })}>
+              <Button size="lg">
+                <LockIcon /> {t(lang, 'reply_private')}
+              </Button>
+            </form>
+          )}
+          <ShareButton title={r.title} label={t(lang, 'share')} copied={t(lang, 'link_copied')} />
+        </div>
+
+        <section aria-labelledby="answers" className="space-y-4">
+          <h2 id="answers" className="text-lg font-semibold">
+            {t(lang, 'answers')} ({replies?.length ?? 0})
+          </h2>
+          {replies?.length ? (
+            <ol className="space-y-5">
+              {replies.map((a) => (
+                <li key={a.id} className="border-l-2 pl-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground">
+                    <Link href={`/u/${a.author_id}`} className="font-semibold text-foreground underline-offset-4 hover:underline">
+                      {names[a.author_id]?.name || t(lang, 'someone')}
+                    </Link>
+                    <time dateTime={a.created_at}>{fmt(a.created_at)}</time>
+                  </div>
+                  <p className="mt-1 max-w-prose whitespace-pre-line">{a.body}</p>
+                  <div className="mt-2 flex flex-wrap gap-3 text-sm">
+                    {a.listing_id && listingTitle[a.listing_id] && (
+                      <Link href={`/l/${a.listing_id}`} className="text-primary underline underline-offset-4">
+                        {listingTitle[a.listing_id]}
+                      </Link>
+                    )}
+                    {mine && a.author_id !== uid && (
+                      <form action={startChat.bind(null, { requestId: r.id, helperId: a.author_id })}>
+                        <button className="inline-flex items-center gap-1 text-primary underline underline-offset-4">
+                          <LockIcon className="size-3.5" /> {t(lang, 'reply_private')}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-muted-foreground">{t(lang, 'no_answers')}</p>
+          )}
+          <ReplyForm requestId={r.id} lang={lang} myListings={myListings ?? []} />
+        </section>
+      </article>
+
+      {ls.length > 0 && (
+        <aside aria-labelledby="matching" className="lg:sticky lg:top-8">
+          <h2 id="matching" className="text-lg font-semibold">
+            {t(lang, 'matching')}
+          </h2>
+          <ul className="mt-3 divide-y rounded-xl border">
+            {ls.map((l) => (
+              <ListingRow key={l.id} l={l} lang={lang} owner={names[l.owner_id]?.name} thumb={thumbs[l.photos[0]]} />
+            ))}
+          </ul>
+        </aside>
+      )}
+    </div>
+  )
+}
