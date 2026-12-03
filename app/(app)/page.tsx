@@ -10,7 +10,7 @@ import { RequestRow, type RequestLite } from '@/components/request-row'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CategoryIcon } from '@/lib/category-icons'
+import { CategoryPhoto } from '@/lib/category-photo'
 
 type Hit = { kind: string; id: string; title: string; snippet: string; category: string; city: string; parent_id: string | null }
 
@@ -113,25 +113,24 @@ export default async function Home(props: PageProps<'/'>) {
             <h2 id="cats" className="text-lg font-semibold text-ink">
               {t(lang, 'browse_categories')}
             </h2>
-            <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-              {categories.map((c) => {
-                return (
-                  <li key={c.slug}>
-                    <Link
-                      href={`/?cat=${c.slug}`}
-                      className="group flex h-full items-center gap-3 rounded-xl border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-accent/30"
-                    >
-                      <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-accent text-primary group-hover:bg-primary group-hover:text-primary-foreground">
-                        <CategoryIcon slug={c.slug} className="size-5" strokeWidth={1.8} aria-hidden />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block text-[0.95rem] leading-tight font-medium text-ink">{lang === 'hi' ? c.name_hi : c.name}</span>
-                        {c.n > 0 && <span className="mt-0.5 block text-xs text-muted-foreground">{t(lang, 'n_listed', { n: c.n })}</span>}
-                      </span>
-                    </Link>
-                  </li>
-                )
-              })}
+            <ul className="mt-4 grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
+              {categories.map((c) => (
+                <li key={c.slug}>
+                  <Link href={`/?cat=${c.slug}`} className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                    <span className="relative block aspect-4/3 overflow-hidden rounded-xl bg-muted">
+                      <CategoryPhoto
+                        slug={c.slug}
+                        sizes="(min-width: 1536px) 15vw, (min-width: 1024px) 18vw, (min-width: 640px) 25vw, 33vw"
+                        className="transition-transform duration-300 group-hover:scale-105"
+                      />
+                    </span>
+                    <span className="mt-2 block text-sm leading-tight font-medium text-ink group-hover:text-primary sm:text-[0.95rem]">
+                      {lang === 'hi' ? c.name_hi : c.name}
+                    </span>
+                    {c.n > 0 && <span className="mt-0.5 block text-xs text-muted-foreground">{t(lang, 'n_listed', { n: c.n })}</span>}
+                  </Link>
+                </li>
+              ))}
             </ul>
           </section>
           <Landing lang={lang} />

@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { BadgeCheckIcon, HeartHandshakeIcon, MapPinIcon } from 'lucide-react'
 import { t, type Key, type Lang } from '@/lib/i18n'
-import { CategoryIcon } from '@/lib/category-icons'
+import { CategoryPhoto } from '@/lib/category-photo'
 import { Badge } from '@/components/ui/badge'
 
 export type ListingLite = {
@@ -26,7 +26,7 @@ export const LISTING_GRID = 'grid gap-3 sm:grid-cols-2 2xl:grid-cols-3'
 export const endsLabel = (days: number, lang: Lang) =>
   days <= 0 ? t(lang, 'ends_today') : days === 1 ? t(lang, 'ends_tomorrow') : t(lang, 'ends_in', { n: days })
 
-/** One directory entry: shop photo (or its category's icon), name, who and where, any TSBI offer. */
+/** One directory entry: shop photo (or its category's photo), name, who and where, any TSBI offer. */
 export function ListingRow({ l, owner, thumb, lang }: { l: ListingLite; owner?: string; thumb?: string; lang: Lang }) {
   return (
     <li>
@@ -34,14 +34,12 @@ export function ListingRow({ l, owner, thumb, lang }: { l: ListingLite; owner?: 
         href={`/l/${l.id}`}
         className="group flex h-full gap-4 rounded-xl border bg-card p-3.5 transition-colors hover:border-primary/40 hover:bg-accent/25 focus-visible:border-primary"
       >
-        <div className="size-20 shrink-0 overflow-hidden rounded-lg">
+        <div className="relative size-20 shrink-0 overflow-hidden rounded-lg bg-muted">
           {thumb ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={thumb} alt="" className="size-full object-cover" />
           ) : (
-            <div className="flex size-full items-center justify-center bg-accent text-primary">
-              <CategoryIcon slug={l.category} className="size-8" strokeWidth={1.6} aria-hidden />
-            </div>
+            <CategoryPhoto slug={l.category} sizes="80px" />
           )}
         </div>
         <div className="min-w-0 flex-1">

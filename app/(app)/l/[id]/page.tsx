@@ -4,7 +4,7 @@ import { BadgeCheckIcon, ClockIcon, HeartHandshakeIcon, IndianRupeeIcon, MapIcon
 import { me, namesFor } from '@/lib/session'
 import { sql } from '@/lib/db'
 import { media, thumbs as thumbUrls } from '@/lib/media'
-import { CategoryIcon } from '@/lib/category-icons'
+import { CategoryPhoto } from '@/lib/category-photo'
 import { inr, t, type Key } from '@/lib/i18n'
 import { deleteListing } from '@/app/actions'
 import { ConfirmDelete } from '@/components/confirm-delete'
@@ -56,8 +56,9 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
     <article className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:gap-12">
       <div className="min-w-0 space-y-8">
       {l.photos.length === 0 && (
-        <div className="flex h-40 items-center justify-center rounded-xl bg-accent/60 text-primary">
-          <CategoryIcon slug={l.category} className="size-12" strokeWidth={1.4} aria-hidden />
+        <div className="relative h-44 overflow-hidden rounded-xl bg-muted sm:h-56">
+          <CategoryPhoto slug={l.category} sizes="(min-width: 1024px) 50vw, 100vw" />
+          <span className="absolute bottom-2 left-2 rounded-md bg-background/90 px-2 py-0.5 text-xs text-muted-foreground">{t(lang, 'sample_photo')}</span>
         </div>
       )}
       {l.photos.length > 0 && (
@@ -152,13 +153,9 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
           <ul className="grid gap-3 sm:grid-cols-2">
             {items.map((i) => (
               <li key={i.name} className="flex gap-3 rounded-xl border bg-background p-3">
-                {i.photo && itemPhotos[i.photo] ? (
+                {i.photo && itemPhotos[i.photo] && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={itemPhotos[i.photo]} alt="" className="size-16 shrink-0 rounded-lg object-cover" />
-                ) : (
-                  <div className="flex size-16 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
-                    <CategoryIcon slug={l.category} className="size-6" strokeWidth={1.6} aria-hidden />
-                  </div>
                 )}
                 <div className="min-w-0">
                   <p className="font-medium">{i.name}</p>
