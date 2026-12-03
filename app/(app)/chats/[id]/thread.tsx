@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
-import { CheckIcon, FileTextIcon, IndianRupeeIcon, PaperclipIcon, SendIcon } from 'lucide-react'
+import { CheckIcon, FileTextIcon, IndianRupeeIcon, Loader2Icon, PaperclipIcon, SendIcon } from 'lucide-react'
 import { acceptQuote, markChatRead, mediaTicket, sendMessage } from '@/app/actions'
 import { tooBig, upload } from '@/lib/upload'
 import { inr, type Key } from '@/lib/i18n'
@@ -37,6 +37,7 @@ export function Thread(props: {
   const [urls, setUrls] = useState(props.fileUrls)
   const [text, setText] = useState('')
   const [error, setError] = useState('')
+  const [uploading, setUploading] = useState<string | null>(null)
   const [sending, start] = useTransition()
   const bottom = useRef<HTMLDivElement>(null)
   const lastId = useRef(props.initial.at(-1)?.id ?? 0)
@@ -88,12 +89,15 @@ export function Thread(props: {
     if (!file) return
     if (tooBig(file)) return setError(l.file_too_big)
     setError('')
-    const ticket = await mediaTicket({ chat: connectionId })
-    if (!ticket) return setError(l.error_generic)
+    setUploading(file.name)
     try {
+      const ticket = await mediaTicket({ chat: connectionId })
+      if (!ticket) return setError(l.error_generic)
       send({ kind: 'file', path: await upload(file, ticket), body: file.name.slice(0, 200) })
     } catch {
       setError(l.error_generic)
+    } finally {
+      setUploading(null)
     }
   }
 
@@ -111,6 +115,7 @@ export function Thread(props: {
                   'max-w-[85%] rounded-2xl px-4 py-2.5 sm:max-w-[70%]',
                   mine ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm bg-secondary',
                   m.kind === 'quote' && 'border-2 border-marigold bg-accent text-accent-foreground',
+                  m.kind === 'file' && !m.attachment_path?.startsWith('raw/') && 'bg-transparent p-0 sm:max-w-sm',
                 )}
               >
                 {m.kind === 'quote' && (
@@ -160,13 +165,23 @@ export function Thread(props: {
             {error}
           </p>
         )}
+        {uploading && (
+          <p role="status" className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin text-primary" aria-hidden />
+            {l.uploading.replace('{name}', uploading)}
+          </p>
+        )}
         <div className="flex items-end gap-2">
-          <label className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-muted" title={l.attach}>
+          <label
+            className={cn('inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-muted', uploading && 'pointer-events-none opacity-50')}
+            title={l.attach}
+          >
             <PaperclipIcon className="size-5" />
             <span className="sr-only">{l.attach}</span>
             <input
               type="file"
               accept="image/*,video/*,application/pdf"
+              disabled={Boolean(uploading)}
               className="sr-only"
               onChange={(e) => {
                 attach(e.target.files?.[0])
@@ -204,11 +219,11 @@ export function Thread(props: {
 
 function FilePreview({ ref_, url, name }: { ref_: string; url?: string; name: string }) {
   if (!url) return <p className="text-sm">{name}</p>
-  if (ref_.startsWith('video/')) return <video src={url} controls preload="metadata" playsInline className="max-h-72 rounded-lg" />
+  if (ref_.startsWith('video/')) return <video src={url} controls preload="metadata" playsInline className="max-h-72 w-full max-w-sm rounded-xl bg-foreground" />
   return ref_.startsWith('image/') ? (
     <a href={url} target="_blank" rel="noopener noreferrer">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt={name} className="max-h-64 rounded-lg" />
+      <img src={url} alt={name} className="max-h-72 max-w-full rounded-xl sm:max-w-sm" />
     </a>
   ) : (
     <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 underline underline-offset-4">
@@ -222,8 +237,9 @@ function QuoteDialog({ labels: l, onSend }: { labels: Record<Key, string>; onSen
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label={l.send_quote} title={l.send_quote}>
+        <Button type="button" variant="ghost" className="shrink-0 px-2.5" aria-label={l.send_quote} title={l.send_quote}>
           <IndianRupeeIcon />
+          <span className="hidden sm:inline">{l.quote}</span>
         </Button>
       </DialogTrigger>
       <DialogContent>

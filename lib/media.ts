@@ -26,11 +26,16 @@ const signedUrl = (ref: string, opts: Record<string, unknown>) => {
   return cloudinary.url(id, { resource_type, type: 'authenticated', sign_url: true, secure: true, ...opts })
 }
 
-/** Full-size URLs: images capped at 1600px and auto format; videos and files as uploaded. */
+/** Full-size URLs: images capped at 1600px and auto format; videos as uploaded; files (PDFs)
+ *  through a download link that expires in an hour (Cloudinary's CDN won't serve PDFs by default). */
 export function media(refs: string[]) {
   if (!mediaEnabled()) return {} as Record<string, string>
+  const expires_at = Math.round(Date.now() / 1000) + 3600
   return Object.fromEntries(
-    refs.filter(Boolean).map((r) => [r, signedUrl(r, r.startsWith('image/') ? { transformation: [{ width: 1600, crop: 'limit', quality: 'auto', fetch_format: 'auto' }] } : {})]),
+    refs.filter(Boolean).map((r) => {
+      if (r.startsWith('raw/')) return [r, cloudinary.utils.private_download_url(split(r).id, '', { resource_type: 'raw', type: 'authenticated', expires_at })]
+      return [r, signedUrl(r, r.startsWith('image/') ? { transformation: [{ width: 1600, crop: 'limit', quality: 'auto', fetch_format: 'auto' }] } : {})]
+    }),
   ) as Record<string, string>
 }
 

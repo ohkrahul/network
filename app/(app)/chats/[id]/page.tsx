@@ -35,7 +35,7 @@ export default async function ChatPage(props: PageProps<'/chats/[id]'>) {
   const labels = Object.fromEntries(
     (
       [
-        'type_message', 'send', 'send_quote', 'quote', 'q_amount', 'q_timeline', 'accept_quote', 'accepted', 'attach',
+        'type_message', 'send', 'send_quote', 'quote', 'uploading', 'q_amount', 'q_timeline', 'accept_quote', 'accepted', 'attach',
         'file_too_big', 'error_generic', 'cancel', 'how_did_it_go', 'deal_done', 'didnt_happen', 'still_talking',
         'deal_value', 'saved_amount', 'testimonial_ph', 'rough_ok', 'save', 'report', 'report_ph', 'reported',
         'status_introduced', 'status_talking', 'status_closed_won', 'status_closed_lost',

@@ -102,7 +102,7 @@ export function RequestForm(props: {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="r-budget">{t(lang, 'r_budget')}</Label>
-          <Input id="r-budget" name="budget" inputMode="numeric" pattern="[0-9,]*" className="bg-background" />
+          <Input id="r-budget" name="budget" inputMode="numeric" pattern="[0-9,]*" placeholder={t(lang, 'optional')} className="bg-background" />
         </div>
       </div>
       {state?.error && (

@@ -15,15 +15,19 @@ import { CategoryIcon } from '@/lib/category-icons'
 type Hit = { kind: string; id: string; title: string; snippet: string; category: string; city: string; parent_id: string | null }
 
 export default async function Home(props: PageProps<'/'>) {
-  const { lang } = await me()
+  const { uid, lang } = await me()
   const sp = await props.searchParams
   const q = typeof sp.q === 'string' ? sp.q.trim().slice(0, 200) : ''
   const city = typeof sp.city === 'string' ? sp.city.trim().slice(0, 60) : ''
   const cat = typeof sp.cat === 'string' ? sp.cat : ''
 
-  const [categories, cityRows] = await Promise.all([
+  const [categories, cityRows, [{ active }]] = await Promise.all([
     sql<{ slug: string; name: string; name_hi: string }>`select slug, name, name_hi from categories order by name`,
     sql<{ city: string }>`select distinct city from listings where is_active and city <> '' order by city limit 500`,
+    // Newcomers (nothing listed, asked or chatted yet) see how it works.
+    sql<{ active: boolean }>`select exists(select 1 from listings where owner_id = ${uid})
+      or exists(select 1 from requests where requester_id = ${uid})
+      or exists(select 1 from connections where ${uid} in (asker_id, helper_id)) as active`,
   ])
   const cities = cityRows.map((r) => r.city)
   const catName = (slug: string) => {
@@ -85,6 +89,23 @@ export default async function Home(props: PageProps<'/'>) {
         <CategoryView cat={cat} lang={lang} title={catName(cat)} />
       ) : (
         <>
+          {!active && (
+            <section aria-labelledby="how" className="rounded-2xl border bg-background p-5 sm:p-6">
+              <h2 id="how" className="text-lg font-semibold text-ink">
+                {t(lang, 'how_title')}
+              </h2>
+              <ol className="mt-4 grid gap-5 sm:grid-cols-3">
+                {(['how_1', 'how_2', 'how_3'] as const).map((k, i) => (
+                  <li key={k} className="flex gap-3">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+                      {i + 1}
+                    </span>
+                    <p className="text-sm text-muted-foreground">{t(lang, k)}</p>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
           <section aria-labelledby="cats">
             <h2 id="cats" className="text-lg font-semibold text-ink">
               {t(lang, 'browse_categories')}

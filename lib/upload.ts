@@ -10,7 +10,9 @@ export async function upload(file: File, ticket: Ticket) {
   const body = new FormData()
   for (const [k, v] of Object.entries(ticket.fields)) body.append(k, String(v))
   body.append('file', file)
-  const res = await fetch(ticket.url, { method: 'POST', body })
+  // PDFs go up as plain files: Cloudinary files them as images otherwise, and blocks PDF delivery by default.
+  const url = file.type.startsWith('image/') || file.type.startsWith('video/') ? ticket.url : ticket.url.replace('/auto/upload', '/raw/upload')
+  const res = await fetch(url, { method: 'POST', body })
   if (!res.ok) throw new Error(`upload failed: ${res.status}`)
   const r: { resource_type: string; public_id: string } = await res.json()
   return `${r.resource_type}/${r.public_id}`

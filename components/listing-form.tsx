@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useActionState, useRef, useState, useTransition } from 'react'
-import { ImagePlusIcon, SparklesIcon, XIcon } from 'lucide-react'
+import { ImagePlusIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
 import { draftDescriptionAction, mediaTicket, saveListing } from '@/app/actions'
 import { tooBig, upload } from '@/lib/upload'
 import { t, type Key, type Lang } from '@/lib/i18n'
@@ -40,6 +40,7 @@ export function ListingForm(props: {
   const { lang, listing } = props
   const [state, action, pending] = useActionState(saveListing, null)
   const [kind, setKind] = useState(listing?.kind ?? 'business')
+  const [uploading, setUploading] = useState(0)
   const [category, setCategory] = useState(listing?.category ?? '')
   const [photos, setPhotos] = useState<string[]>(listing?.photos ?? [])
   const [previews, setPreviews] = useState<Record<string, string>>(props.photoUrls)
@@ -60,12 +61,15 @@ export function ListingForm(props: {
         setPhotoError(t(lang, 'photo_too_big'))
         continue
       }
+      setUploading((n) => n + 1)
       try {
         const ref = await upload(file, ticket)
         setPhotos((p) => [...p, ref])
         setPreviews((p) => ({ ...p, [ref]: URL.createObjectURL(file) }))
       } catch {
         setPhotoError(t(lang, 'error_generic'))
+      } finally {
+        setUploading((n) => n - 1)
       }
     }
   }
@@ -105,9 +109,12 @@ export function ListingForm(props: {
         <legend className="mb-2 text-sm font-medium">{t(lang, 'f_kind')}</legend>
         <RadioGroup name="kind" value={kind} onValueChange={setKind} className="grid gap-2 sm:grid-cols-2">
           {KINDS.map((k) => (
-            <label key={k} className="flex min-h-11 items-center gap-3 rounded-lg border px-3 has-[[data-state=checked]]:border-primary">
-              <RadioGroupItem value={k} />
-              {t(lang, `kind_${k}` as Key)}
+            <label key={k} className="flex items-start gap-3 rounded-lg border bg-background px-3 py-2.5 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent/40">
+              <RadioGroupItem value={k} className="mt-1" />
+              <span>
+                <span className="block font-medium">{t(lang, `kind_${k}` as Key)}</span>
+                <span className="block text-sm text-muted-foreground">{t(lang, `kind_${k}_hint` as Key)}</span>
+              </span>
             </label>
           ))}
         </RadioGroup>
@@ -189,7 +196,13 @@ export function ListingForm(props: {
               </button>
             </div>
           ))}
-          {props.uploads && photos.length < 3 && (
+          {Array.from({ length: uploading }, (_, i) => (
+            <div key={`up-${i}`} className="flex size-24 flex-col items-center justify-center gap-1 rounded-lg border bg-secondary text-xs text-muted-foreground" role="status">
+              <Loader2Icon className="size-5 animate-spin text-primary" aria-hidden />
+              {t(lang, 'uploading_short')}
+            </div>
+          ))}
+          {props.uploads && photos.length + uploading < 3 && (
             <label className="flex size-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed text-sm text-muted-foreground hover:border-primary hover:text-primary">
               <ImagePlusIcon className="size-6" />
               <span className="sr-only">{t(lang, 'f_photos')}</span>
@@ -230,7 +243,7 @@ export function ListingForm(props: {
         </p>
       )}
       <div className="flex gap-3">
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button type="submit" size="lg" disabled={pending || uploading > 0}>
           {t(lang, listing ? 'save_changes' : 'publish')}
         </Button>
         <Button asChild type="button" size="lg" variant="ghost">

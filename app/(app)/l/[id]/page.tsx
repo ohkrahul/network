@@ -7,6 +7,7 @@ import { media } from '@/lib/media'
 import { CategoryIcon } from '@/lib/category-icons'
 import { t, type Key } from '@/lib/i18n'
 import { deleteListing } from '@/app/actions'
+import { ConfirmDelete } from '@/components/confirm-delete'
 import { ListingActions } from '@/components/listing-actions'
 import { BadgeList } from '@/components/badge-list'
 import { Badge } from '@/components/ui/badge'
@@ -128,9 +129,10 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
                   <PencilIcon /> {t(lang, 'edit')}
                 </Link>
               </Button>
-              <form action={deleteListing.bind(null, l.id)}>
-                <Button variant="destructive">{t(lang, 'delete')}</Button>
-              </form>
+              <ConfirmDelete
+                action={deleteListing.bind(null, l.id)}
+                labels={{ delete: t(lang, 'delete'), title: t(lang, 'delete_listing_title'), body: t(lang, 'delete_listing_body'), cancel: t(lang, 'cancel') }}
+              />
             </div>
           ) : (
             <ListingActions

@@ -2,7 +2,9 @@ import Link from 'next/link'
 import { me, namesFor } from '@/lib/session'
 import { sql } from '@/lib/db'
 import { t, type Key } from '@/lib/i18n'
+import { IndianRupeeIcon, PaperclipIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Initials } from '@/components/initials'
 
 type Chat = {
   id: string
@@ -35,20 +37,25 @@ export default async function ChatsPage() {
         <ul className="mt-6 divide-y rounded-xl border">
           {chats.map((c) => {
             const about = titles[c.listing_id ?? ''] ?? titles[c.request_id ?? '']
+            const name = (c.other_id && names[c.other_id]?.name) || t(lang, 'deleted_user')
             const preview =
-              c.last_kind === 'quote' ? t(lang, 'quote') : c.last_kind === 'file' ? t(lang, 'attach') : c.last_body
+              c.last_kind === 'quote' ? (
+                <><IndianRupeeIcon className="inline size-3.5" aria-hidden /> {t(lang, 'quote')}</>
+              ) : c.last_kind === 'file' ? (
+                <><PaperclipIcon className="inline size-3.5" aria-hidden /> {c.last_body}</>
+              ) : (
+                c.last_body
+              )
             return (
               <li key={c.id}>
                 <Link href={`/chats/${c.id}`} className="flex items-start gap-3 px-4 py-4 hover:bg-secondary/70">
-                  <span
-                    className={`mt-2 size-2.5 shrink-0 rounded-full ${c.unread ? 'bg-primary' : 'bg-transparent'}`}
-                    aria-label={c.unread ? 'unread' : undefined}
-                  />
+                  <span className="relative">
+                    <Initials name={name} />
+                    {c.unread && <span className="absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-background bg-primary" aria-label="unread" />}
+                  </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-3">
-                      <p className={`truncate ${c.unread ? 'font-bold' : 'font-semibold'}`}>
-                        {(c.other_id && names[c.other_id]?.name) || t(lang, 'deleted_user')}
-                      </p>
+                      <p className={`truncate ${c.unread ? 'font-bold' : 'font-semibold'}`}>{name}</p>
                       <time dateTime={c.last_at} className="shrink-0 text-sm text-muted-foreground">
                         {new Date(c.last_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                       </time>
