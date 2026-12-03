@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 
-export function ProfileForm({ profile, lang, next, submit }: { profile: Profile; lang: Lang; next?: string; submit: string }) {
+export function ProfileForm(props: { profile: Profile; lang: Lang; next?: string; submit: string; askBusiness?: boolean }) {
+  const { profile, lang, next, submit } = props
   const [state, action, pending] = useActionState(saveProfile, null)
   return (
     <form action={action} className="mt-4 grid gap-4">
@@ -49,6 +50,20 @@ export function ProfileForm({ profile, lang, next, submit }: { profile: Profile;
           </label>
         </RadioGroup>
       </fieldset>
+      {props.askBusiness && (
+        <fieldset className="grid gap-2">
+          <legend className="text-sm font-medium">{t(lang, 'ask_business')}</legend>
+          <p className="-mt-1 text-sm text-muted-foreground">{t(lang, 'ask_business_hint')}</p>
+          <RadioGroup name="has_business" defaultValue="no" className="flex flex-wrap gap-x-6 gap-y-2">
+            <label className="flex items-center gap-2">
+              <RadioGroupItem value="yes" /> {t(lang, 'ask_business_yes')}
+            </label>
+            <label className="flex items-center gap-2">
+              <RadioGroupItem value="no" /> {t(lang, 'ask_business_no')}
+            </label>
+          </RadioGroup>
+        </fieldset>
+      )}
       {state?.error && (
         <p role="alert" className="text-sm text-destructive">
           {state.error}

@@ -66,7 +66,7 @@ export async function saveProfile(_: Result, f: FormData): Promise<Result> {
     where id = ${uid}`
   await setLangCookie(lang)
   revalidatePath('/', 'layout')
-  const next = str(f, 'next')
+  const next = str(f, 'has_business') === 'yes' ? '/me/listing' : str(f, 'next') // sign-up: "I run a business" goes straight to listing it
   if (next.startsWith('/') && !next.startsWith('//')) redirect(next)
   return { ok: true }
 }

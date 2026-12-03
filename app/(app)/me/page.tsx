@@ -81,7 +81,7 @@ export default async function MePage() {
                 <ListingRow key={l.id} l={l} lang={lang} thumb={thumbs[l.photos[0]]} />
               ))}
             </ul>
-            <div className="overflow-x-auto rounded-xl border bg-background">
+            <div id="insights" className="scroll-mt-6 overflow-x-auto rounded-xl border bg-background">
               <table className="w-full text-left text-sm tabular-nums">
                 <caption className="px-4 pt-4 text-left font-semibold text-ink">{t(lang, 'insights_title')}</caption>
                 <thead className="text-muted-foreground">

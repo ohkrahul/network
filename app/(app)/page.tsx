@@ -23,14 +23,15 @@ export default async function Home(props: PageProps<'/'>) {
   const filter = sp.f === 'checked' || sp.f === 'offer' ? sp.f : ''
   const sort = sp.sort === 'new' ? 'new' : 'vouched'
 
-  const [categories, cityRows, [{ active }]] = await Promise.all([
+  const [categories, cityRows, [{ active, owner }]] = await Promise.all([
     sql<{ slug: string; name: string; name_hi: string; n: number }>`select c.slug, c.name, c.name_hi,
       (select count(*) from listings l where l.category = c.slug and l.is_active)::int as n from categories c order by c.name`,
     sql<{ city: string }>`select distinct city from listings where is_active and city <> '' order by city limit 500`,
-    // Newcomers (nothing listed, asked or chatted yet) see how it works.
-    sql<{ active: boolean }>`select exists(select 1 from listings where owner_id = ${uid})
+    // Newcomers see how it works; business owners (an active listing) see their week instead of "add a listing".
+    sql<{ active: boolean; owner: boolean }>`select exists(select 1 from listings where owner_id = ${uid})
       or exists(select 1 from requests where requester_id = ${uid})
-      or exists(select 1 from connections where ${uid} in (asker_id, helper_id)) as active`,
+      or exists(select 1 from connections where ${uid} in (asker_id, helper_id)) as active,
+      exists(select 1 from listings where owner_id = ${uid} and is_active) as owner`,
   ])
   const cities = cityRows.map((r) => r.city)
   const catName = (slug: string) => {
@@ -133,7 +134,7 @@ export default async function Home(props: PageProps<'/'>) {
               ))}
             </ul>
           </section>
-          <Landing lang={lang} />
+          <Landing lang={lang} uid={uid} owner={owner} />
         </>
       )}
     </div>
@@ -289,9 +290,9 @@ async function CategoryView({ cat, lang, title, filter, sort }: { cat: string; l
   )
 }
 
-async function Landing({ lang }: { lang: Lang }) {
-  const since = await daysAgo(3)
-  const [rs, ls, trending] = await Promise.all([
+async function Landing({ lang, uid, owner }: { lang: Lang; uid: string; owner: boolean }) {
+  const [since, weekAgo, monthAgo] = await Promise.all([daysAgo(3), daysAgo(7), daysAgo(30)])
+  const [rs, ls, trending, mine, [week]] = await Promise.all([
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
       where urgency = 'today' and status = 'open' and created_at > ${since} order by created_at desc limit 5`,
     sql<ListingLite>`select c.id, c.title, c.kind, c.city, c.offer, c.offer_days_left, c.checked, c.photos, c.owner_id, c.is_active, c.category, c.vouch_count
@@ -299,12 +300,38 @@ async function Landing({ lang }: { lang: Lang }) {
       where c.is_active order by t.v desc limit 4`,
     sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards
       where is_active order by created_at desc limit 8`,
+    // Open requests (30 days) in the categories this person lists in, not their own.
+    owner
+      ? sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
+          where status = 'open' and requester_id <> ${uid} and created_at > ${monthAgo}
+            and category in (select category from listings where owner_id = ${uid} and is_active)
+          order by created_at desc`
+      : [],
+    owner
+      ? sql<{ views: number; chats: number }>`select
+          coalesce((select sum(v.views) from listing_views v join listings l on l.id = v.listing_id
+            where l.owner_id = ${uid} and v.day > ist_today() - 7), 0)::int as views,
+          (select count(*) from connections c join listings l on l.id = c.listing_id
+            where l.owner_id = ${uid} and c.created_at > ${weekAgo})::int as chats`
+      : [undefined],
   ])
-  const names = await namesFor([...ls.map((l) => l.owner_id), ...rs.map((r) => r.requester_id), ...trending.map((l) => l.owner_id)])
+  const names = await namesFor([...ls.map((l) => l.owner_id), ...[...rs, ...mine].map((r) => r.requester_id), ...trending.map((l) => l.owner_id)])
   const thumbs = thumbUrls([...ls, ...trending].map((l) => l.photos[0]))
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
       <div className="min-w-0 space-y-10">
+      {mine.length > 0 && (
+        <section aria-labelledby="for-me">
+          <h2 id="for-me" className="text-lg font-semibold text-ink">
+            {t(lang, 'biz_requests_title')}
+          </h2>
+          <ul className="mt-3 divide-y rounded-xl border bg-background">
+            {mine.slice(0, 5).map((r) => (
+              <RequestRow key={r.id} r={r} lang={lang} who={names[r.requester_id]?.name} />
+            ))}
+          </ul>
+        </section>
+      )}
       <section aria-labelledby="urgent">
         <h2 id="urgent" className="text-lg font-semibold text-ink">
           {t(lang, 'urgent_now')}
@@ -359,6 +386,27 @@ async function Landing({ lang }: { lang: Lang }) {
         )}
       </section>
       </div>
+      {week ? (
+        <aside aria-labelledby="biz-week" className="rounded-2xl border bg-background p-5 lg:sticky lg:top-8">
+          <h2 id="biz-week" className="text-lg font-semibold text-ink">
+            {t(lang, 'biz_week_title')}
+          </h2>
+          <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+            {([[week.views, 'ins_views'], [week.chats, 'biz_chats'], [mine.length, 'biz_requests']] as const).map(([n, k]) => (
+              <div key={k} className="flex flex-col-reverse rounded-xl bg-accent/50 px-2 py-3">
+                <dt className="mt-0.5 text-xs leading-tight text-muted-foreground">{t(lang, k)}</dt>
+                <dd className="text-2xl font-semibold text-ink tabular-nums">{n}</dd>
+              </div>
+            ))}
+          </dl>
+          <Button asChild variant="outline" className="mt-4 w-full">
+            <Link href="/me#insights">{t(lang, 'biz_see_insights')}</Link>
+          </Button>
+          <Link href="/me/listing" className="mt-3 block text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary">
+            {t(lang, 'biz_add_another')}
+          </Link>
+        </aside>
+      ) : (
       <aside className="overflow-hidden rounded-2xl border bg-background lg:sticky lg:top-8">
         <div className="flex h-44 items-center justify-center bg-accent/50 px-6 pt-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -372,6 +420,7 @@ async function Landing({ lang }: { lang: Lang }) {
           </Button>
         </div>
       </aside>
+      )}
     </div>
   )
 }

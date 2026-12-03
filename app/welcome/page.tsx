@@ -18,7 +18,7 @@ export default async function WelcomePage(props: PageProps<'/welcome'>) {
         <Brand size="md" />
         <div className="mt-8 rounded-xl border bg-background p-6">
           <h1 className="text-xl font-semibold tracking-tight text-ink">{t(lang, 'welcome_title')}</h1>
-          <ProfileForm profile={profile} lang={lang} next={next} submit={t(lang, 'continue')} />
+          <ProfileForm profile={profile} lang={lang} next={next} submit={t(lang, 'continue')} askBusiness />
         </div>
       </div>
     </main>
