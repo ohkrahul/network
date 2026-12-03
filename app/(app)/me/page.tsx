@@ -30,7 +30,7 @@ export default async function MePage() {
   const { uid, profile, lang } = await me()
   const [mine, requests, saved, [{ badges }]] = await Promise.all([
     sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards where owner_id = ${uid} order by created_at desc`,
-    sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests where requester_id = ${uid} order by created_at desc limit 20`,
+    sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at, type from requests where requester_id = ${uid} order by created_at desc limit 20`,
     sql<ListingLite>`select l.id, l.title, l.kind, l.city, l.offer, l.offer_days_left, l.checked, l.photos, l.owner_id, l.is_active, l.category, l.vouch_count
       from saves s join listing_cards l on l.id = s.listing_id where s.user_id = ${uid} and l.is_active order by s.created_at desc`,
     sql<{ badges: string[] }>`select user_badges(${uid}) as badges`,

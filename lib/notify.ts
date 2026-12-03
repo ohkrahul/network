@@ -79,15 +79,15 @@ export async function deliverEmail(id: string) {
  */
 export async function notify(
   userIds: string[],
-  n: { kind: string; body: string; link: string },
+  n: { kind: string; body: string; link: string; actor?: string },
   opts: { bell?: boolean; email?: { subject: string; text: string } } = {},
 ) {
   const ids = [...new Set(userIds)].filter(Boolean)
   if (!ids.length) return
   try {
     if (opts.bell !== false) {
-      await sql`insert into notifications (user_id, kind, body, link)
-        select u, ${n.kind}, ${n.body}, ${n.link} from unnest(${ids}::uuid[]) u`
+      await sql`insert into notifications (user_id, kind, body, link, actor_id)
+        select u, ${n.kind}, ${n.body}, ${n.link}, ${n.actor ?? null}::uuid from unnest(${ids}::uuid[]) u`
     }
 
     const subs = await sql`select * from push_subscriptions where user_id = any(${ids}::uuid[])`

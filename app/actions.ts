@@ -47,6 +47,7 @@ function parseItems(raw: string, uid: string): Item[] {
 const listingMedia = (l: { photos: string[]; items: Item[] }) => [...l.photos, ...l.items.map((i) => i.photo).filter((p): p is string => Boolean(p))]
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const URGENCY = ['today', 'week', 'anytime']
+const TYPES = ['need', 'question', 'discussion']
 const UUID = /^[0-9a-f-]{36}$/i
 
 async function setLangCookie(lang: string) {
@@ -209,32 +210,41 @@ export async function postRequest(_: Result, f: FormData): Promise<Result> {
   const title = str(f, 'title', 120)
   const details = str(f, 'details', 2000)
   const category = str(f, 'category', 40)
-  const urgency = URGENCY.includes(str(f, 'urgency')) ? str(f, 'urgency') : 'anytime'
+  const type = TYPES.includes(str(f, 'type')) ? str(f, 'type') : 'need'
+  const need = type === 'need' // only a need has urgency or a budget (the database insists too)
+  const urgency = need && URGENCY.includes(str(f, 'urgency')) ? str(f, 'urgency') : 'anytime'
   if (title.length < 3 || !category) return { ok: false, error: t(lang, 'r_title') }
 
   const embedding = await embedText(`${title}\n${details}`)
   let id: string
   try {
-    ;[{ id }] = await sql`insert into requests (requester_id, title, details, category, city, urgency, budget_inr, embedding)
-      values (${uid}, ${title}, ${details}, ${category}, ${str(f, 'city', 60)}, ${urgency}, ${rupees(f, 'budget')}, ${embedding}::vector)
+    ;[{ id }] = await sql`insert into requests (requester_id, type, title, details, category, city, urgency, budget_inr, embedding)
+      values (${uid}, ${type}, ${title}, ${details}, ${category}, ${str(f, 'city', 60)}, ${urgency}, ${need ? rupees(f, 'budget') : null}, ${embedding}::vector)
       returning id`
+    await sql`insert into request_follows (user_id, request_id) values (${uid}, ${id})`
   } catch {
     return { ok: false, error: t(lang, 'error_generic') }
   }
 
-  // Like Justdial's "Best Deal": everyone who lists in this category hears about it.
-  const listers = await sql<{ owner_id: string }>`
-    select distinct owner_id from listings where category = ${category} and is_active and owner_id <> ${uid}`
+  // Like Justdial's "Best Deal": everyone who lists in this category hears about a need (bell and email).
+  // A question reaches them by bell only; a discussion alerts nobody.
+  const listers =
+    type === 'discussion'
+      ? []
+      : await sql<{ owner_id: string }>`
+          select distinct owner_id from listings where category = ${category} and is_active and owner_id <> ${uid}`
   after(() =>
     notify(
       listers.map((l) => l.owner_id),
-      { kind: 'request', body: `${profile.name} needs: ${title}`, link: `/requests/${id}` },
-      {
-        email: {
-          subject: `${urgency === 'today' ? 'Needed today' : 'New request'}: ${title}`,
-          text: `${profile.name} posted a request in a category you list in.\n\n${title}\n${details}`,
-        },
-      },
+      { kind: 'request', body: `${profile.name} ${need ? 'needs' : 'asked'}: ${title}`, link: `/requests/${id}` },
+      need
+        ? {
+            email: {
+              subject: `${urgency === 'today' ? 'Needed today' : 'New request'}: ${title}`,
+              text: `${profile.name} posted a request in a category you list in.\n\n${title}\n${details}`,
+            },
+          }
+        : {},
     ),
   )
   revalidatePath('/requests')
@@ -260,15 +270,21 @@ export async function postReply(_: Result, f: FormData): Promise<Result> {
   const embedding = await embedText(`${req.title}\n${body}`)
   await sql`insert into replies (request_id, author_id, body, listing_id, embedding)
     values (${requestId}, ${uid}, ${body}, ${own?.id ?? null}, ${embedding}::vector)`
-  if (req.requester_id !== uid) {
-    after(() =>
-      notify(
-        [req.requester_id],
-        { kind: 'reply', body: `${profile.name} answered: ${req.title}`, link: `/requests/${requestId}` },
-        { email: { subject: `New answer: ${req.title}`, text: `${profile.name} wrote:\n\n${body}` } },
-      ),
-    )
-  }
+  await sql`insert into request_follows (user_id, request_id) values (${uid}, ${requestId}) on conflict do nothing`
+  // Followers hear once until they've looked: anyone with an unread alert for this post is skipped.
+  // Only the person who posted also gets an email.
+  const link = `/requests/${requestId}`
+  const followers = (
+    await sql<{ user_id: string }>`select f.user_id from request_follows f
+      where f.request_id = ${requestId} and f.user_id <> ${uid}
+        and not exists (select 1 from notifications n where n.user_id = f.user_id and n.link = ${link} and n.read_at is null)`
+  ).map((x) => x.user_id)
+  const note = { kind: 'reply', body: `${profile.name} answered: ${req.title}`, link }
+  after(async () => {
+    await notify(followers.filter((x) => x !== req.requester_id), note)
+    if (followers.includes(req.requester_id))
+      await notify([req.requester_id], note, { email: { subject: `New answer: ${req.title}`, text: `${profile.name} wrote:\n\n${body}` } })
+  })
   revalidatePath(`/requests/${requestId}`)
   return { ok: true }
 }
@@ -307,7 +323,7 @@ async function ensureConnection(input: { listingId?: string; requestId?: string;
   const other = uid === asker ? helper : asker
   const body = uid === asker ? `${profile.name} wants to talk about ${title}` : `${profile.name} can help with: ${title}`
   after(async () => {
-    if (requestId) await sql`update requests set status = 'matched' where id = ${requestId} and status = 'open'`
+    if (requestId) await sql`update requests set status = 'matched' where id = ${requestId} and status = 'open' and type = 'need'`
     await notify([other], { kind: 'chat', body, link: `/chats/${id}` }, { email: { subject: body, text: `${body}.\n\nReply in the chat.` } })
   })
   return id as string
@@ -427,23 +443,85 @@ export async function setOutcome(_: Result, f: FormData): Promise<Result> {
   return { ok: true }
 }
 
-export async function reportChat(_: Result, f: FormData): Promise<Result> {
+const REPORTABLE = /^\/(chats|requests)\/([0-9a-f-]{36})(#reply-[0-9a-f-]{36})?$/i
+
+/** Report a chat (only someone in it), a post or an answer to the concierge. */
+export async function reportContent(_: Result, f: FormData): Promise<Result> {
   const { uid, profile, lang } = await me()
-  const id = str(f, 'connection_id')
+  const link = str(f, 'link', 120)
   const reason = str(f, 'reason', 1000)
   if (!reason) return { ok: false, error: t(lang, 'report_ph') }
-  if (!UUID.test(id)) return { ok: false, error: t(lang, 'error_generic') }
-  const [c] = await sql`select 1 from connections where id = ${id} and ${uid} in (asker_id, helper_id)`
-  if (!c) return { ok: false, error: t(lang, 'error_generic') }
+  const m = REPORTABLE.exec(link)
+  if (!m) return { ok: false, error: t(lang, 'error_generic') }
+  if (m[1] === 'chats') {
+    const [c] = await sql`select 1 from connections where id = ${m[2]} and ${uid} in (asker_id, helper_id)`
+    if (!c) return { ok: false, error: t(lang, 'error_generic') }
+  }
+  const what = m[1] === 'chats' ? 'a chat' : m[3] ? 'an answer' : 'a post'
   const admins = await sql<{ id: string }>`select id from profiles where is_admin`
   after(() =>
     notify(
       admins.map((a) => a.id),
-      { kind: 'report', body: `${profile.name} reported chat ${id.slice(0, 8)}: ${reason}`, link: '/admin' },
-      { email: { subject: 'TSBI Network: a chat was reported', text: `${profile.name} wrote:\n\n${reason}\n\nChat id: ${id}` } },
+      { kind: 'report', body: `${profile.name} reported ${what}: ${reason}`, link, actor: uid },
+      { email: { subject: `TSBI Network: ${what} was reported`, text: `${profile.name} wrote:\n\n${reason}` } },
     ),
   )
   return { ok: true }
+}
+
+// ───────────── community: follow, Helpful, best answer, ask a colleague ─────────────
+
+export async function toggleFollow(requestId: string, on: boolean) {
+  const { uid } = await me()
+  if (!UUID.test(requestId)) return
+  if (on) await sql`insert into request_follows (user_id, request_id) values (${uid}, ${requestId}) on conflict do nothing`
+  else await sql`delete from request_follows where user_id = ${uid} and request_id = ${requestId}`
+  revalidatePath(`/requests/${requestId}`)
+}
+
+export async function voteReply(replyId: string, on: boolean) {
+  const { uid } = await me()
+  if (!UUID.test(replyId)) return
+  const [x] = await sql`select request_id from replies where id = ${replyId}`
+  if (!x) return
+  // The database refuses a vote on your own answer.
+  if (on) await sql`insert into reply_votes (user_id, reply_id) values (${uid}, ${replyId}) on conflict do nothing`.catch(() => {})
+  else await sql`delete from reply_votes where user_id = ${uid} and reply_id = ${replyId}`
+  revalidatePath(`/requests/${x.request_id}`)
+}
+
+/** The person who posted (or an admin) picks the best answer; the database checks it's on this post. */
+export async function setBestReply(requestId: string, replyId: string | null) {
+  const { uid, profile } = await me()
+  if (!UUID.test(requestId) || (replyId && !UUID.test(replyId))) return
+  const [r] = await sql`update requests set best_reply_id = ${replyId}
+    where id = ${requestId} and (requester_id = ${uid} or ${profile.is_admin}) returning title`.catch(() => [])
+  if (r && replyId) {
+    const [a] = await sql`select author_id from replies where id = ${replyId}`
+    if (a && a.author_id !== uid)
+      after(() => notify([a.author_id], { kind: 'best', body: `${profile.name} picked your answer as the best: ${r.title}`, link: `/requests/${requestId}` }))
+  }
+  revalidatePath(`/requests/${requestId}`)
+}
+
+/** Point a colleague at a question: at most 3 per person per post, and nobody is asked twice. */
+export async function askColleague(requestId: string, f: FormData) {
+  const { uid, profile } = await me()
+  const to = str(f, 'to')
+  if (!UUID.test(requestId) || !UUID.test(to) || to === uid) return
+  const link = `/requests/${requestId}`
+  const [[r], [{ mine, asked }]] = await Promise.all([
+    sql`select title from requests where id = ${requestId} and type <> 'need'`,
+    sql<{ mine: number; asked: number }>`select count(*) filter (where actor_id = ${uid})::int as mine,
+      count(*) filter (where user_id = ${to})::int as asked from notifications where kind = 'ask' and link = ${link}`,
+  ])
+  if (!r || mine >= 3 || asked) return
+  await notify(
+    [to],
+    { kind: 'ask', body: `${profile.name} asked you to answer: ${r.title}`, link, actor: uid },
+    { email: { subject: `${profile.name} would like your answer`, text: `${profile.name} thinks you can help with this:\n\n${r.title}` } },
+  )
+  revalidatePath(link)
 }
 
 // ───────────── alerts and push ─────────────
@@ -481,6 +559,14 @@ export async function removeContent(table: 'listings' | 'requests' | 'replies', 
     const [gone] = await sql<{ photos: string[]; items: Item[] }>`delete from listings where id = ${id} returning photos, items`
     if (gone && mediaEnabled()) after(() => deleteMedia(listingMedia(gone)))
   } else if (table === 'requests') await sql`delete from requests where id = ${id}`
-  else if (table === 'replies') await sql`delete from replies where id = ${id}`
+  else if (table === 'replies') {
+    const [x] = await sql`delete from replies where id = ${id} returning request_id`
+    if (x) revalidatePath(`/requests/${x.request_id}`)
+  }
   revalidatePath('/admin')
+}
+
+export async function removePost(id: string) {
+  await removeContent('requests', id)
+  redirect('/requests')
 }

@@ -6,7 +6,7 @@ import { t, type Lang } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 
-export function ReplyForm(props: { requestId: string; lang: Lang; myListings: { id: string; title: string }[] }) {
+export function ReplyForm(props: { requestId: string; lang: Lang; myListings: { id: string; title: string }[]; discussion?: boolean }) {
   const { lang } = props
   const [state, action, pending] = useActionState(postReply, null)
   const form = useRef<HTMLFormElement>(null)
@@ -20,7 +20,7 @@ export function ReplyForm(props: { requestId: string; lang: Lang; myListings: { 
       <label htmlFor="answer" className="sr-only">
         {t(lang, 'answer')}
       </label>
-      <Textarea id="answer" name="body" rows={3} required maxLength={2000} placeholder={t(lang, 'answer_ph')} />
+      <Textarea id="answer" name="body" rows={3} required maxLength={2000} placeholder={t(lang, props.discussion ? 'discussion_ph' : 'answer_ph')} />
       <div className="flex flex-wrap items-center gap-3">
         {props.myListings.length > 0 && (
           <select

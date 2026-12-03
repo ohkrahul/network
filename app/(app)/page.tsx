@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { MessageCircleQuestionIcon, ReplyIcon, SearchIcon } from 'lucide-react'
+import { HandHelpingIcon, MessageCircleQuestionIcon, MessagesSquareIcon, ReplyIcon, SearchIcon } from 'lucide-react'
 import { daysAgo, me, namesFor } from '@/lib/session'
 import { sql } from '@/lib/db'
 import { thumbs as thumbUrls } from '@/lib/media'
@@ -198,15 +198,16 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
                 href={`/requests/${h.parent_id ?? h.id}`}
                 className="flex gap-3 px-4 py-4 hover:bg-secondary/70"
               >
-                {h.kind === 'reply' ? (
-                  <ReplyIcon className="mt-1 size-5 shrink-0 text-muted-foreground" aria-label={t(lang, 'answer')} />
-                ) : (
-                  <MessageCircleQuestionIcon className="mt-1 size-5 shrink-0 text-primary" aria-label={t(lang, 'request')} />
-                )}
+                {(() => {
+                  const Icon = { reply: ReplyIcon, question: MessageCircleQuestionIcon, discussion: MessagesSquareIcon }[h.kind] ?? HandHelpingIcon
+                  return <Icon className="mt-1 size-5 shrink-0 text-primary" aria-hidden />
+                })()}
                 <div className="min-w-0">
                   <p className="font-semibold">{h.title}</p>
                   {h.snippet && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{h.snippet}</p>}
                   <p className="mt-1 text-sm text-muted-foreground">
+                    <span className="font-medium text-foreground">{t(lang, `type_${h.kind as 'need' | 'question' | 'discussion' | 'reply'}`)}</span>
+                    {', '}
                     {catName(h.category)}
                     {h.city && `, ${h.city}`}
                   </p>
@@ -228,8 +229,8 @@ async function CategoryView({ cat, lang, title, filter, sort }: { cat: string; l
         and (${filter}::text <> 'checked' or checked) and (${filter}::text <> 'offer' or offer is not null)
       order by case when ${sort}::text = 'new' then created_at end desc nulls last, checked desc, vouch_count desc, updated_at desc
       limit 100`,
-    sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
-      where category = ${cat} and status <> 'closed' and created_at > ${since} order by created_at desc limit 20`,
+    sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at, type from requests
+      where category = ${cat} and type <> 'discussion' and status <> 'closed' and created_at > ${since} order by created_at desc limit 20`,
   ])
   const names = await namesFor([...ls.map((l) => l.owner_id), ...rs.map((r) => r.requester_id)])
   const thumbs = thumbUrls(ls.map((l) => l.photos[0]))
@@ -294,7 +295,7 @@ async function Landing({ lang, uid, owner }: { lang: Lang; uid: string; owner: b
   const [since, weekAgo, monthAgo] = await Promise.all([daysAgo(3), daysAgo(7), daysAgo(30)])
   const [rs, ls, trending, mine, [week]] = await Promise.all([
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
-      where urgency = 'today' and status = 'open' and created_at > ${since} order by created_at desc limit 5`,
+      where type = 'need' and urgency = 'today' and status = 'open' and created_at > ${since} order by created_at desc limit 5`,
     sql<ListingLite>`select c.id, c.title, c.kind, c.city, c.offer, c.offer_days_left, c.checked, c.photos, c.owner_id, c.is_active, c.category, c.vouch_count
       from listing_cards c join (select listing_id, sum(views) as v from listing_views where day > ist_today() - 7 group by listing_id) t on t.listing_id = c.id
       where c.is_active order by t.v desc limit 4`,
@@ -302,8 +303,8 @@ async function Landing({ lang, uid, owner }: { lang: Lang; uid: string; owner: b
       where is_active order by created_at desc limit 8`,
     // Open requests (30 days) in the categories this person lists in, not their own.
     owner
-      ? sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
-          where status = 'open' and requester_id <> ${uid} and created_at > ${monthAgo}
+      ? sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at, type from requests
+          where status = 'open' and type <> 'discussion' and requester_id <> ${uid} and created_at > ${monthAgo}
             and category in (select category from listings where owner_id = ${uid} and is_active)
           order by created_at desc`
       : [],

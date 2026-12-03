@@ -12,8 +12,18 @@ export type RequestLite = {
   status: 'open' | 'matched' | 'closed'
   requester_id: string
   created_at: string
+  type?: 'need' | 'question' | 'discussion'
+  answers?: number
 }
 
+export function TypeBadge({ type, lang }: { type?: RequestLite['type']; lang: Lang }) {
+  if (!type || type === 'need') return null
+  return (
+    <Badge variant="outline" className={type === 'question' ? 'border-sky/30 text-sky' : 'border-ink/20 text-ink'}>
+      {t(lang, `type_${type}`)}
+    </Badge>
+  )
+}
 
 export function UrgencyBadge({ urgency, lang }: { urgency: RequestLite['urgency']; lang: Lang }) {
   if (urgency === 'anytime') return null
@@ -40,6 +50,7 @@ export function RequestRow({ r, who, lang }: { r: RequestLite; who?: string; lan
         <div className="flex items-start justify-between gap-3">
           <p className="font-semibold leading-snug">{r.title}</p>
           <div className="flex shrink-0 gap-1">
+            <TypeBadge type={r.type} lang={lang} />
             <UrgencyBadge urgency={r.urgency} lang={lang} />
             <StatusBadge status={r.status} lang={lang} />
           </div>
@@ -58,6 +69,7 @@ export function RequestRow({ r, who, lang }: { r: RequestLite; who?: string; lan
             </span>
           )}
           <time dateTime={r.created_at}>{new Date(r.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</time>
+          {r.answers != null && <span>{t(lang, 'n_answers', { n: r.answers })}</span>}
         </div>
       </Link>
     </li>

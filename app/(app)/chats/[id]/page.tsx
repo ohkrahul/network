@@ -6,7 +6,8 @@ import { sql } from '@/lib/db'
 import { media } from '@/lib/media'
 import { t, type Key } from '@/lib/i18n'
 import { Thread, type Message } from './thread'
-import { Outcome, ReportDialog } from './outcome'
+import { Outcome } from './outcome'
+import { ReportDialog } from '@/components/report-dialog'
 
 export default async function ChatPage(props: PageProps<'/chats/[id]'>) {
   const { uid, lang } = await me()
@@ -77,7 +78,7 @@ export default async function ChatPage(props: PageProps<'/chats/[id]'>) {
                 {t(lang, 'continue_whatsapp')}
               </a>
             )}
-            <ReportDialog connectionId={id} labels={labels} />
+            <ReportDialog link={`/chats/${id}`} labels={labels} />
           </div>
         </div>
         <Outcome

@@ -1,9 +1,8 @@
 'use client'
 
 import { useActionState, useState } from 'react'
-import { FlagIcon } from 'lucide-react'
+import { setOutcome, type Result } from '@/app/actions'
 import { toast } from 'sonner'
-import { reportChat, setOutcome, type Result } from '@/app/actions'
 import { inr, type Key } from '@/lib/i18n'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -111,41 +110,5 @@ export function Outcome(props: {
       <Quick action={action} pending={pending} connectionId={connectionId} current={props.status} status="talking" label={l.still_talking} />
       <Quick action={action} pending={pending} connectionId={connectionId} current={props.status} status="closed_lost" label={l.didnt_happen} />
     </div>
-  )
-}
-
-export function ReportDialog({ connectionId, labels: l }: { connectionId: string; labels: Record<Key, string> }) {
-  const [open, setOpen] = useState(false)
-  const [state, action, pending] = useActionState(async (prev: Result, f: FormData) => {
-    const r = await reportChat(prev, f)
-    if (r?.ok) {
-      setOpen(false)
-      toast(l.reported)
-    }
-    return r
-  }, null)
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={l.report} title={l.report}>
-          <FlagIcon />
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{l.report}</DialogTitle>
-        </DialogHeader>
-        <form action={action} className="grid gap-4">
-          <input type="hidden" name="connection_id" value={connectionId} />
-          <Textarea name="reason" rows={4} required maxLength={1000} placeholder={l.report_ph} aria-label={l.report_ph} />
-          {state?.error && <p className="text-sm text-destructive">{state.error}</p>}
-          <DialogFooter>
-            <Button type="submit" disabled={pending}>
-              {l.report}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }

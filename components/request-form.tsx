@@ -16,10 +16,16 @@ export function RequestForm(props: {
   ai: boolean
   initialTitle: string
   initialCategory: string
+  initialType?: string
   categories: { slug: string; name: string }[]
 }) {
   const { lang } = props
   const [state, action, pending] = useActionState(postRequest, null)
+  const [type, setType] = useState<'need' | 'question' | 'discussion'>(
+    props.initialType === 'question' || props.initialType === 'discussion' ? props.initialType : 'need',
+  )
+  const titleKey = type === 'need' ? 'r_title' : `r_title_${type}` as const
+  const phKey = type === 'need' ? 'r_title_ph' : `r_title_ph_${type}` as const
   const [category, setCategory] = useState(props.initialCategory)
   const [suggested, setSuggested] = useState('')
   const [, startSuggest] = useTransition()
@@ -39,8 +45,28 @@ export function RequestForm(props: {
 
   return (
     <form action={action} className="mt-4 grid gap-4">
+      <RadioGroup
+        name="type"
+        value={type}
+        onValueChange={(v) => setType(v as typeof type)}
+        aria-label={t(lang, 'post_community')}
+        className="grid gap-2"
+      >
+        {(['need', 'question', 'discussion'] as const).map((k) => (
+          <label
+            key={k}
+            className="flex cursor-pointer items-start gap-3 rounded-lg border bg-background px-3 py-2.5 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent/40"
+          >
+            <RadioGroupItem value={k} className="mt-0.5" />
+            <span>
+              <span className="block text-sm font-medium">{t(lang, `type_${k}`)}</span>
+              <span className="block text-sm text-muted-foreground">{t(lang, `type_${k}_hint`)}</span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
       <div className="grid gap-2">
-        <Label htmlFor="r-title">{t(lang, 'r_title')}</Label>
+        <Label htmlFor="r-title">{t(lang, titleKey)}</Label>
         <Input
           id="r-title"
           name="title"
@@ -48,7 +74,7 @@ export function RequestForm(props: {
           minLength={3}
           maxLength={120}
           defaultValue={props.initialTitle}
-          placeholder={t(lang, 'r_title_ph')}
+          placeholder={t(lang, phKey)}
           onBlur={(e) => suggest(e.target.value)}
           className="bg-background"
         />
@@ -84,6 +110,7 @@ export function RequestForm(props: {
           </p>
         )}
       </div>
+      {type === 'need' && (
       <fieldset className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">{t(lang, 'r_urgency')}</legend>
         <RadioGroup name="urgency" defaultValue="anytime" className="flex flex-wrap gap-x-5 gap-y-2">
@@ -95,15 +122,18 @@ export function RequestForm(props: {
           ))}
         </RadioGroup>
       </fieldset>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor="r-city">{t(lang, 'f_city')}</Label>
           <Input id="r-city" name="city" maxLength={60} className="bg-background" />
         </div>
-        <div className="grid gap-2">
-          <Label htmlFor="r-budget">{t(lang, 'r_budget')}</Label>
-          <Input id="r-budget" name="budget" inputMode="numeric" pattern="[0-9,]*" placeholder={t(lang, 'optional')} className="bg-background" />
-        </div>
+        {type === 'need' && (
+          <div className="grid gap-2">
+            <Label htmlFor="r-budget">{t(lang, 'r_budget')}</Label>
+            <Input id="r-budget" name="budget" inputMode="numeric" pattern="[0-9,]*" placeholder={t(lang, 'optional')} className="bg-background" />
+          </div>
+        )}
       </div>
       {state?.error && (
         <p role="alert" className="text-sm text-destructive">
@@ -111,7 +141,7 @@ export function RequestForm(props: {
         </p>
       )}
       <Button type="submit" size="lg" disabled={pending}>
-        {t(lang, 'post')}
+        {t(lang, type === 'need' ? 'post' : `post_${type}`)}
       </Button>
     </form>
   )

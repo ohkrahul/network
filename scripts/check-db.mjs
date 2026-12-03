@@ -88,6 +88,23 @@ try {
   assert.ok((await hits('thali')).includes(L))
   ok('offers end on their date; catalogue (max 12) is searchable')
 
+  assert.equal((await one(`insert into requests (requester_id, title, category) values ($1, 'CA for GST filing', 'finance') returning type`, [B])).type, 'need')
+  await throws('question with urgency',
+    `insert into requests (requester_id, title, category, type, urgency) values ($1, 'Any tips?', 'finance', 'question', 'today')`, [B], /check/)
+  const Q = (await one(`insert into requests (requester_id, title, category, type) values ($1, 'Which CA do you trust?', 'finance', 'question') returning id`, [B])).id
+  const Q2 = (await one(`insert into requests (requester_id, title, category, type) values ($1, 'Another question', 'finance', 'question') returning id`, [B])).id
+  ok('posts are needs unless typed; only a need has urgency or a budget')
+  const ans = (await one(`insert into replies (request_id, author_id, body) values ($1, $2, 'Try Mehta & Co') returning id`, [Q, A])).id
+  await throws('helpful on own answer', 'insert into reply_votes (user_id, reply_id) values ($1, $2)', [A, ans], /own answer/)
+  await db.query('insert into reply_votes (user_id, reply_id) values ($1, $2)', [B, ans])
+  await throws('best answer from another post', 'update requests set best_reply_id = $1 where id = $2', [ans, Q2], /this post/)
+  await db.query('update requests set best_reply_id = $1 where id = $2', [ans, Q])
+  await db.query('delete from replies where id = $1', [ans])
+  assert.equal((await one('select best_reply_id from requests where id = $1', [Q])).best_reply_id, null)
+  ok('no Helpful vote on your own answer; the best answer is from the same post and clears if deleted')
+  assert.ok((await db.query(`select 1 from search_all('trust', null) where kind = 'question' and id = $1`, [Q])).rowCount)
+  ok('search labels a question as a question')
+
   await throws('outbox outside email', `insert into email_outbox (to_email, subject, body) values ('x@gmail.com', 's', 'b')`, [], /check/)
   const O = (await one(`insert into email_outbox (to_email, subject, body) values ('b@tsbi.in', 'Hi', 'Body') returning id`)).id
   const claim = () => db.query('update email_outbox set attempts = attempts + 1 where id = $1 and sent_at is null returning id', [O])

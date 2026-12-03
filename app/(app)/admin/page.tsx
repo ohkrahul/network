@@ -31,11 +31,12 @@ export default async function AdminPage() {
   const [unchecked, unanswered, stale, reports] = await Promise.all([
     sql`select id, title, owner_id, kind, created_at from listings where not checked and is_active order by created_at limit 50`,
     sql`select r.id, r.title, r.requester_id, r.created_at from requests r
-      where r.status = 'open' and r.created_at < ${twoDays} and not exists (select 1 from replies x where x.request_id = r.id)
+      where r.status = 'open' and r.type <> 'discussion' and r.created_at < ${twoDays}
+        and not exists (select 1 from replies x where x.request_id = r.id)
       order by r.created_at limit 50`,
     sql`select id, asker_id, helper_id, category, status, created_at, updated_at from connections
       where status in ('introduced', 'talking') and updated_at < ${twoWeeks} order by updated_at limit 50`,
-    sql`select id, body, created_at, read_at from notifications where user_id = ${uid} and kind = 'report' order by id desc limit 20`,
+    sql`select id, body, link, created_at, read_at from notifications where user_id = ${uid} and kind = 'report' order by id desc limit 20`,
   ])
   const people = await namesFor([
     ...unchecked.map((x) => x.owner_id),
@@ -59,12 +60,18 @@ export default async function AdminPage() {
         </Button>
       </header>
 
-      <Block title="Reports" hint="Sent from chats. You can't read chats: contact the person who reported.">
+      <Block title="Reports" hint="From chats, posts and answers. You can't read chats: contact the person who reported. Posts and answers open where they are, with Remove.">
         {reports.length ? (
           <ul className="divide-y rounded-xl border">
             {reports.map((r) => (
               <li key={r.id} className="px-4 py-3">
-                <p className={r.read_at ? '' : 'font-semibold'}>{r.body}</p>
+                {r.link.startsWith('/requests/') ? (
+                  <Link href={r.link} className={`hover:underline ${r.read_at ? '' : 'font-semibold'}`}>
+                    {r.body}
+                  </Link>
+                ) : (
+                  <p className={r.read_at ? '' : 'font-semibold'}>{r.body}</p>
+                )}
                 <p className="text-sm text-muted-foreground">{date(r.created_at)}</p>
               </li>
             ))}
@@ -74,7 +81,7 @@ export default async function AdminPage() {
         )}
       </Block>
 
-      <Block title="Unanswered requests" hint="Open for over 48 hours with no public answer. Find someone and reply, or ask a category champion.">
+      <Block title="Unanswered needs and questions" hint="Open for over 48 hours with no public answer. Find someone and reply, or ask a category champion.">
         {unanswered.length ? (
           <ul className="divide-y rounded-xl border">
             {unanswered.map((r) => (

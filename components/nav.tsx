@@ -7,7 +7,7 @@ import {
   BellIcon,
   ChartColumnIcon,
   EllipsisIcon,
-  HandHelpingIcon,
+  UsersRoundIcon,
   MessagesSquareIcon,
   ScrollTextIcon,
   SearchIcon,
@@ -113,7 +113,7 @@ export function Nav(props: {
 
   const items = [
     { href: '/', label: l.search, icon: SearchIcon, tab: true },
-    { href: '/requests', label: l.requests, icon: HandHelpingIcon, tab: true },
+    { href: '/requests', label: l.requests, icon: UsersRoundIcon, tab: true },
     { href: '/chats', label: l.chats, icon: MessagesSquareIcon, tab: true, count: unread.length },
     { href: '/offers', label: l.offers, icon: TagIcon },
     { href: '/impact', label: l.impact, icon: ChartColumnIcon },

@@ -16,7 +16,8 @@ export const POST = handleSchedule(async ({ scheduledAt }) => {
     sql<{ id: string; title: string; category: string; owner_id: string; created_at: string }>`
       select id, title, category, owner_id, created_at from listings where is_active`,
     sql<{ id: string; title: string; category: string; requester_id: string }>`
-      select id, title, category, requester_id from requests where status = 'open' and created_at >= ${since} order by created_at desc`,
+      select id, title, category, requester_id from requests
+      where status = 'open' and type <> 'discussion' and created_at >= ${since} order by created_at desc`,
     sql<{ value_inr: number | null }>`select value_inr from connections where status = 'closed_won' and closed_at >= ${since}`,
     sql<{ id: string; title: string; offer: string; owner_id: string }>`select id, title, offer, owner_id from listing_cards
       where is_active and offer is not null and offer_set_at >= ${since} order by offer_set_at desc limit 20`,
