@@ -32,6 +32,11 @@ try {
   await db.query(`update "user" set email = 'A.New@tsbi.in' where id = $1`, [A])
   assert.equal((await one('select email from profiles where id = $1', [A])).email, 'a.new@tsbi.in')
   ok('email can only move to another TSBI address, and the profile follows')
+  await db.query(`insert into admin_emails (email) values ('boss@tsbi.in')`)
+  await user('00000000-0000-0000-0000-0000000000ad', 'Boss@tsbi.in')
+  assert.equal((await one('select is_admin from profiles where email = $1', ['boss@tsbi.in'])).is_admin, true)
+  assert.equal((await one('select is_admin from profiles where id = $1', [B])).is_admin, false)
+  ok('people on the admin list are admins from their first sign-in; nobody else is')
 
   await throws('family without consent',
     `insert into listings (owner_id, kind, title, category) values ($1, 'family', 'Mum''s silver', 'jewellery')`, [A], /check/)
