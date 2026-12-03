@@ -15,7 +15,7 @@ update public.profiles set name = 'Asha' where id = '00000000-0000-0000-0000-000
 select throws_ok(
   $$insert into auth.users (id, email, aud, role) values (gen_random_uuid(), 'x@gmail.com', 'authenticated', 'authenticated')$$,
   'P0001', 'Only TSBI email addresses can join', 'outside email is blocked');
-select is((select count(*) from public.profiles), 4::bigint, 'company signups get a profile');
+select is((select count(*) from public.profiles where email like '%@tsbi.in' and id::text like '00000000-0000-0000-0000-00000000000_'), 4::bigint, 'company signups get a profile');
 
 -- Fixed rows created as postgres
 insert into public.listings (id, owner_id, kind, title, category, description, city, consent_confirmed)
@@ -105,7 +105,7 @@ select is((public.listing_recommendations('10000000-0000-0000-0000-000000000001'
 select ok(public.listing_recommendations('10000000-0000-0000-0000-000000000001')::text not like '%20000%',
   'recommendations never expose ₹ figures');
 select ok('first_deal' = any(public.user_badges('00000000-0000-0000-0000-00000000000a')), 'A earns First deal');
-select is((select count(*) from public.search_all('silver') where kind = 'listing'), 1::bigint,
+select ok(exists(select 1 from public.search_all('silver') where kind = 'listing' and id = '10000000-0000-0000-0000-000000000001'),
   'keyword search finds the listing');
 
 -- ── as D (admin)

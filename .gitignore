@@ -42,3 +42,6 @@ next-env.d.ts
 
 # local browser test artefacts
 /.playwright-mcp/
+
+.vercel
+.env*

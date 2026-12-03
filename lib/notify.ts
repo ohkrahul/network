@@ -1,30 +1,37 @@
 import 'server-only'
 import * as webpush from 'web-push'
+import nodemailer, { type Transporter } from 'nodemailer'
 import { adminDb } from './supabase'
 
 const appUrl = () => process.env.APP_URL ?? 'http://localhost:3000'
 
 if (process.env.VAPID_PRIVATE_KEY && process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) {
   webpush.setVapidDetails(
-    'mailto:' + (process.env.EMAIL_FROM?.match(/<(.+)>/)?.[1] ?? 'network@tsbi.in'),
+    'mailto:' + (process.env.MAIL_FROM ?? 'network@tsbi.in'),
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY,
     process.env.VAPID_PRIVATE_KEY,
   )
 }
 
-/** Sends one email. Without EMAIL_API_KEY (local dev) it prints to the console instead. */
+/** The mailbox the app sends from: MAIL_PROVIDER=outlook | gmail. Unset (local dev) = print to the console. */
+function smtp() {
+  const e = process.env
+  if (e.MAIL_PROVIDER === 'outlook')
+    return { host: e.OUTLOOK_SMTP_HOST || 'smtp.office365.com', port: 587, requireTLS: true, auth: { user: e.OUTLOOK_SMTP_USER, pass: e.OUTLOOK_APP_PASS } }
+  if (e.MAIL_PROVIDER === 'gmail') return { service: 'gmail', auth: { user: e.GMAIL_SMTP_USER, pass: e.GMAIL_APP_PASS } }
+  return null
+}
+let mailer: Transporter | undefined
+
+/** Sends one email. Throws on SMTP failure; callers that must not fail wrap it. */
 export async function sendEmail(to: string, subject: string, text: string) {
-  if (!process.env.EMAIL_API_KEY) {
+  const config = smtp()
+  if (!config) {
     console.log(`\n[email] to=${to}\n[email] subject=${subject}\n${text}\n`)
     return
   }
-  // Resend-compatible API (Vercel Marketplace email integration). Swap the URL/body for another provider.
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.EMAIL_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: process.env.EMAIL_FROM, to, subject, text }),
-  })
-  if (!res.ok) console.error('email failed', res.status, await res.text())
+  mailer ??= nodemailer.createTransport(config)
+  await mailer.sendMail({ from: { name: 'TSBI Network', address: process.env.MAIL_FROM! }, to, subject, text })
 }
 
 /**
@@ -62,7 +69,7 @@ export async function notify(
     if (opts.email) {
       const { data: people } = await sb.from('profiles').select('email').in('id', ids)
       const text = `${opts.email.text}\n\nOpen: ${appUrl()}${n.link}\n\n— TSBI Network`
-      for (const p of people ?? []) await sendEmail(p.email, opts.email.subject, text)
+      for (const p of people ?? []) await sendEmail(p.email, opts.email.subject, text).catch((e) => console.error('email failed', e))
     }
   } catch (e) {
     console.error('notify failed', e)

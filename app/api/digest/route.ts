@@ -40,7 +40,8 @@ export const POST = handleSchedule(async ({ scheduledAt }) => {
     } catch (e) {
       console.error('digest email failed', p.id, e)
     }
-    // ponytail: one email at a time stays under the provider's ~2/s limit; fine to ~400 people, then use its batch API.
-    if (process.env.EMAIL_API_KEY) await new Promise((r) => setTimeout(r, 600))
+    // ponytail: Outlook allows 30 emails a minute, so ~140 digests fit in one 5-minute run.
+    // Past that, add a second schedule for the rest or move to a transactional email service.
+    if (process.env.MAIL_PROVIDER) await new Promise((r) => setTimeout(r, 2100))
   }
 })
