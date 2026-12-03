@@ -56,7 +56,12 @@ export default async function CommunityPage(props: PageProps<'/requests'>) {
     <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
       <section className="min-w-0">
         <h1 className="font-heading text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t(lang, 'requests_title')}</h1>
-        <p className="mt-1 text-muted-foreground">{t(lang, 'community_sub')}</p>
+        <p className="mt-1 text-muted-foreground">
+          {t(lang, 'community_sub')}{' '}
+          <Link href="/rooms" className="font-medium text-primary underline underline-offset-4">
+            {t(lang, 'live_rooms')}
+          </Link>
+        </p>
         <a href="#post" className="mt-4 inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground lg:hidden">
           {t(lang, 'post_community')}
         </a>

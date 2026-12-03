@@ -105,6 +105,35 @@ try {
   assert.ok((await db.query(`select 1 from search_all('trust', null) where kind = 'question' and id = $1`, [Q])).rowCount)
   ok('search labels a question as a question')
 
+  const Z = '00000000-0000-0000-0000-00000000000c'
+  await user(Z, 'c@tsbi.in')
+  await throws('refer to the owner', 'insert into referrals (referrer_id, to_id, listing_id) values ($1, $2, $3)', [Z, A, L], /own owner/)
+  await db.query('insert into referrals (referrer_id, to_id, listing_id) values ($1, $2, $3)', [Z, B, L])
+  const RC = await one(`insert into connections (asker_id, helper_id, listing_id, category) values ($1, $2, $3, 'jewellery') returning id, referred_by`, [B, A, L])
+  assert.equal(RC.referred_by, Z)
+  await db.query(`update connections set status = 'closed_won', value_inr = 5000 where id = $1`, [RC.id])
+  assert.ok((await one('select impact_summary() j')).j.totals.referred_deals >= 1)
+  ok('referrals: never to the owner; a chat within 60 days credits the referrer, and its deal counts')
+
+  await db.query(`insert into room_messages (room, sender_id, body) values ('general', $1, 'Hello all')`, [B])
+  await throws('slow mode', `insert into room_messages (room, sender_id, body) values ('general', $1, 'again')`, [B], /slow mode/)
+  await db.query(`update rooms set archived = true where slug = 'buy-sell'`)
+  await throws('archived room', `insert into room_messages (room, sender_id, body) values ('buy-sell', $1, 'hi')`, [Z], /archived/)
+  ok('rooms: one message every 3 seconds each; an archived room takes no messages')
+
+  const Y = 2099
+  await db.query(`insert into fave_seasons (year, closes_at) values ($1, now() + interval '7 days')`, [Y])
+  await throws('vote for own listing', 'insert into fave_votes (year, user_id, listing_id) values ($1, $2, $3)', [Y, A, L], /own listing/)
+  const more = []
+  for (const title of ['One', 'Two', 'Three'])
+    more.push((await one(`insert into listings (owner_id, kind, title, category) values ($1, 'business', $2, 'food') returning id`, [A, title])).id)
+  for (const id of [L, more[0], more[1]]) await db.query('insert into fave_votes (year, user_id, listing_id) values ($1, $2, $3)', [Y, B, id])
+  await throws('fourth vote', 'insert into fave_votes (year, user_id, listing_id) values ($1, $2, $3)', [Y, B, more[2]], /three votes/)
+  assert.ok((await one('select announce_faves($1) w', [Y])).w.includes(L))
+  assert.equal((await one('select fave from listing_cards where id = $1', [L])).fave, Y)
+  await throws('vote after the announcement', 'insert into fave_votes (year, user_id, listing_id) values ($1, $2, $3)', [Y, Z, more[2]], /closed/)
+  ok('Faves: 3 votes each, never your own, closed once announced; winners show on cards')
+
   await throws('outbox outside email', `insert into email_outbox (to_email, subject, body) values ('x@gmail.com', 's', 'b')`, [], /check/)
   const O = (await one(`insert into email_outbox (to_email, subject, body) values ('b@tsbi.in', 'Hi', 'Body') returning id`)).id
   const claim = () => db.query('update email_outbox set attempts = attempts + 1 where id = $1 and sent_at is null returning id', [O])

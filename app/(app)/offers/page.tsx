@@ -6,7 +6,7 @@ import { LISTING_GRID, ListingRow, type ListingLite } from '@/components/listing
 
 export default async function OffersPage() {
   const { lang } = await me()
-  const ls = await sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards
+  const ls = await sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave from listing_cards
     where is_active and coalesce(offer, '') <> '' order by offer_days_left asc nulls last, offer_set_at desc nulls last limit 200`
   const names = await namesFor(ls.map((l) => l.owner_id))
   const thumbs = thumbUrls(ls.map((l) => l.photos[0]))

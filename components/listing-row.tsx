@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { BadgeCheckIcon, HeartHandshakeIcon, MapPinIcon } from 'lucide-react'
+import { AwardIcon, BadgeCheckIcon, HeartHandshakeIcon, MapPinIcon } from 'lucide-react'
 import { t, type Key, type Lang } from '@/lib/i18n'
 import { CategoryPhoto } from '@/lib/category-photo'
 import { Badge } from '@/components/ui/badge'
@@ -17,6 +17,17 @@ export type ListingLite = {
   is_active?: boolean
   offer_days_left?: number | null
   vouch_count?: number
+  fave?: number | null
+}
+
+/** "TSBI Fave 2026": a listing colleagues voted one of the year's favourites. */
+export function FaveBadge({ year, lang }: { year?: number | null; lang: Lang }) {
+  if (!year) return null
+  return (
+    <Badge className="shrink-0 bg-marigold text-[#3d2800]">
+      <AwardIcon /> {t(lang, 'fave_badge', { year })}
+    </Badge>
+  )
 }
 
 /** Grid class for a list of listing cards: one column on phones, more as the screen widens. */
@@ -27,9 +38,10 @@ export const endsLabel = (days: number, lang: Lang) =>
   days <= 0 ? t(lang, 'ends_today') : days === 1 ? t(lang, 'ends_tomorrow') : t(lang, 'ends_in', { n: days })
 
 /** One directory entry: shop photo (or its category's photo), name, who and where, any TSBI offer. */
-export function ListingRow({ l, owner, thumb, lang }: { l: ListingLite; owner?: string; thumb?: string; lang: Lang }) {
+export function ListingRow(props: { l: ListingLite; owner?: string; thumb?: string; lang: Lang; footer?: React.ReactNode }) {
+  const { l, owner, thumb, lang } = props
   return (
-    <li>
+    <li className={props.footer ? 'flex flex-col gap-2' : undefined}>
       <Link
         href={`/l/${l.id}`}
         className="group flex h-full gap-4 rounded-xl border bg-card p-3.5 transition-colors hover:border-primary/40 hover:bg-accent/25 focus-visible:border-primary"
@@ -51,6 +63,11 @@ export function ListingRow({ l, owner, thumb, lang }: { l: ListingLite; owner?: 
               </Badge>
             )}
           </div>
+          {l.fave && (
+            <div className="mt-1">
+              <FaveBadge year={l.fave} lang={lang} />
+            </div>
+          )}
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
             <span>{t(lang, `kind_${l.kind}` as Key)}</span>
             {l.city && (
@@ -75,6 +92,7 @@ export function ListingRow({ l, owner, thumb, lang }: { l: ListingLite; owner?: 
           )}
         </div>
       </Link>
+      {props.footer}
     </li>
   )
 }

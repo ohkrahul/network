@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { HandHelpingIcon, MessageCircleQuestionIcon, MessagesSquareIcon, ReplyIcon, SearchIcon } from 'lucide-react'
+import { AwardIcon, HandHelpingIcon, MessageCircleQuestionIcon, MessagesSquareIcon, ReplyIcon, SearchIcon } from 'lucide-react'
 import { daysAgo, me, namesFor } from '@/lib/session'
 import { sql } from '@/lib/db'
 import { thumbs as thumbUrls } from '@/lib/media'
@@ -146,7 +146,7 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
   const hits = await sql<Hit>`select * from search_all(${q}, ${q_embedding}::vector, ${city || null})`
   const listingIds = hits.filter((h) => h.kind === 'listing').map((h) => h.id)
   const rows = listingIds.length
-    ? await sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count
+    ? await sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
         from listing_cards where id = any(${listingIds}::uuid[])`
     : []
   const byId = new Map(rows.map((r) => [r.id, r]))
@@ -224,7 +224,7 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
 async function CategoryView({ cat, lang, title, filter, sort }: { cat: string; lang: Lang; title: string; filter: string; sort: string }) {
   const since = await daysAgo(30)
   const [ls, rs] = await Promise.all([
-    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards
+    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave from listing_cards
       where category = ${cat} and is_active
         and (${filter}::text <> 'checked' or checked) and (${filter}::text <> 'offer' or offer is not null)
       order by case when ${sort}::text = 'new' then created_at end desc nulls last, checked desc, vouch_count desc, updated_at desc
@@ -293,13 +293,13 @@ async function CategoryView({ cat, lang, title, filter, sort }: { cat: string; l
 
 async function Landing({ lang, uid, owner }: { lang: Lang; uid: string; owner: boolean }) {
   const [since, weekAgo, monthAgo] = await Promise.all([daysAgo(3), daysAgo(7), daysAgo(30)])
-  const [rs, ls, trending, mine, [week]] = await Promise.all([
+  const [rs, ls, trending, mine, [week], [faves]] = await Promise.all([
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
       where type = 'need' and urgency = 'today' and status = 'open' and created_at > ${since} order by created_at desc limit 5`,
-    sql<ListingLite>`select c.id, c.title, c.kind, c.city, c.offer, c.offer_days_left, c.checked, c.photos, c.owner_id, c.is_active, c.category, c.vouch_count
+    sql<ListingLite>`select c.id, c.title, c.kind, c.city, c.offer, c.offer_days_left, c.checked, c.photos, c.owner_id, c.is_active, c.category, c.vouch_count, c.fave
       from listing_cards c join (select listing_id, sum(views) as v from listing_views where day > ist_today() - 7 group by listing_id) t on t.listing_id = c.id
       where c.is_active order by t.v desc limit 4`,
-    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards
+    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave from listing_cards
       where is_active order by created_at desc limit 8`,
     // Open requests (30 days) in the categories this person lists in, not their own.
     owner
@@ -315,12 +315,53 @@ async function Landing({ lang, uid, owner }: { lang: Lang; uid: string; owner: b
           (select count(*) from connections c join listings l on l.id = c.listing_id
             where l.owner_id = ${uid} and c.created_at > ${weekAgo})::int as chats`
       : [undefined],
+    sql<{ year: number; open: boolean; winners: string[]; closes_label: string }>`select year, winners,
+        (announced_at is null and now() between opens_at and closes_at) as open,
+        to_char((closes_at - interval '1 second') at time zone 'Asia/Kolkata', 'FMDD Mon YYYY') as closes_label
+      from fave_seasons
+      where (announced_at is null and now() between opens_at and closes_at) or announced_at > now() - interval '60 days'
+      order by year desc limit 1`,
   ])
-  const names = await namesFor([...ls.map((l) => l.owner_id), ...[...rs, ...mine].map((r) => r.requester_id), ...trending.map((l) => l.owner_id)])
-  const thumbs = thumbUrls([...ls, ...trending].map((l) => l.photos[0]))
+  const winners = faves && !faves.open && faves.winners.length
+    ? await sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
+        from listing_cards where id = any(${faves.winners}::uuid[]) and is_active order by array_position(${faves.winners}::uuid[], id)`
+    : []
+  const names = await namesFor([...[...ls, ...trending, ...winners].map((l) => l.owner_id), ...[...rs, ...mine].map((r) => r.requester_id)])
+  const thumbs = thumbUrls([...ls, ...trending, ...winners].map((l) => l.photos[0]))
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
       <div className="min-w-0 space-y-10">
+      {faves?.open && (
+        <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-marigold/40 bg-marigold/10 p-5">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-marigold text-[#3d2800]">
+            <AwardIcon className="size-6" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-semibold text-ink">{t(lang, 'faves_title', { year: faves.year })}</h2>
+            <p className="text-sm text-muted-foreground">{t(lang, 'faves_open', { date: faves.closes_label })}</p>
+          </div>
+          <Button asChild>
+            <Link href="/faves">{t(lang, 'faves_cta')}</Link>
+          </Button>
+        </section>
+      )}
+      {winners.length > 0 && (
+        <section aria-labelledby="faves">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="faves" className="flex items-center gap-2 text-lg font-semibold text-ink">
+              <AwardIcon className="size-5 text-marigold" aria-hidden /> {t(lang, 'faves_title', { year: faves!.year })}
+            </h2>
+            <Link href="/faves" className="text-sm underline underline-offset-4">
+              {t(lang, 'faves_see_all')}
+            </Link>
+          </div>
+          <ul className={`mt-3 ${LISTING_GRID}`}>
+            {winners.slice(0, 4).map((l) => (
+              <ListingRow key={l.id} l={l} lang={lang} owner={names[l.owner_id]?.name} thumb={thumbs[l.photos[0]]} />
+            ))}
+          </ul>
+        </section>
+      )}
       {mine.length > 0 && (
         <section aria-labelledby="for-me">
           <h2 id="for-me" className="text-lg font-semibold text-ink">

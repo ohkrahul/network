@@ -318,13 +318,16 @@ async function ensureConnection(input: { listingId?: string; requestId?: string;
       and listing_id is not distinct from ${listingId}::uuid and request_id is not distinct from ${requestId}::uuid`
   if (existing) return existing.id as string
 
-  const [{ id }] = await sql`insert into connections (asker_id, helper_id, category, listing_id, request_id)
-    values (${asker}, ${helper}, ${category}, ${listingId}, ${requestId}) returning id`
+  // The database fills referred_by when the asker was referred to this listing in the last 60 days.
+  const [{ id, referred_by }] = await sql`insert into connections (asker_id, helper_id, category, listing_id, request_id)
+    values (${asker}, ${helper}, ${category}, ${listingId}, ${requestId}) returning id, referred_by`
   const other = uid === asker ? helper : asker
   const body = uid === asker ? `${profile.name} wants to talk about ${title}` : `${profile.name} can help with: ${title}`
   after(async () => {
     if (requestId) await sql`update requests set status = 'matched' where id = ${requestId} and status = 'open' and type = 'need'`
     await notify([other], { kind: 'chat', body, link: `/chats/${id}` }, { email: { subject: body, text: `${body}.\n\nReply in the chat.` } })
+    if (referred_by && referred_by !== uid)
+      await notify([referred_by], { kind: 'referral', body: `${profile.name} got in touch about ${title}, which you referred`, link: `/l/${listingId}` })
   })
   return id as string
 }
@@ -422,7 +425,7 @@ export async function setOutcome(_: Result, f: FormData): Promise<Result> {
   const id = str(f, 'connection_id')
   const status = str(f, 'status')
   if (!['talking', 'closed_won', 'closed_lost'].includes(status) || !UUID.test(id)) return { ok: false, error: t(lang, 'error_generic') }
-  const [c] = await sql`select asker_id, helper_id from connections where id = ${id} and ${uid} in (asker_id, helper_id)`
+  const [c] = await sql`select asker_id, helper_id, referred_by, status from connections where id = ${id} and ${uid} in (asker_id, helper_id)`
   if (!c) return { ok: false, error: t(lang, 'error_generic') }
   const won = status === 'closed_won'
   const [value, saved] = won ? [rupees(f, 'value'), rupees(f, 'saved')] : [null, null]
@@ -438,14 +441,17 @@ export async function setOutcome(_: Result, f: FormData): Promise<Result> {
   if (won && other) {
     after(() => notify([other], { kind: 'deal', body: `${profile.name} marked your chat as a deal done`, link: `/chats/${id}` }))
   }
+  if (won && c.status !== 'closed_won' && c.referred_by && c.referred_by !== uid) {
+    after(() => notify([c.referred_by], { kind: 'referral', body: `Thanks to your referral, ${profile.name} closed a deal`, link: '/impact' }))
+  }
   revalidatePath(`/chats/${id}`)
   revalidatePath('/', 'layout')
   return { ok: true }
 }
 
-const REPORTABLE = /^\/(chats|requests)\/([0-9a-f-]{36})(#reply-[0-9a-f-]{36})?$/i
+const REPORTABLE = /^\/(?:chats\/([0-9a-f-]{36})|requests\/[0-9a-f-]{36}(#reply-[0-9a-f-]{36})?|rooms\/[a-z0-9-]{2,40}(#m-\d+))$/i
 
-/** Report a chat (only someone in it), a post or an answer to the concierge. */
+/** Report a chat (only someone in it), a post, an answer or a room message to the concierge. */
 export async function reportContent(_: Result, f: FormData): Promise<Result> {
   const { uid, profile, lang } = await me()
   const link = str(f, 'link', 120)
@@ -453,11 +459,11 @@ export async function reportContent(_: Result, f: FormData): Promise<Result> {
   if (!reason) return { ok: false, error: t(lang, 'report_ph') }
   const m = REPORTABLE.exec(link)
   if (!m) return { ok: false, error: t(lang, 'error_generic') }
-  if (m[1] === 'chats') {
-    const [c] = await sql`select 1 from connections where id = ${m[2]} and ${uid} in (asker_id, helper_id)`
+  if (m[1]) {
+    const [c] = await sql`select 1 from connections where id = ${m[1]} and ${uid} in (asker_id, helper_id)`
     if (!c) return { ok: false, error: t(lang, 'error_generic') }
   }
-  const what = m[1] === 'chats' ? 'a chat' : m[3] ? 'an answer' : 'a post'
+  const what = m[1] ? 'a chat' : m[2] ? 'an answer' : m[3] ? 'a room message' : 'a post'
   const admins = await sql<{ id: string }>`select id from profiles where is_admin`
   after(() =>
     notify(
@@ -552,14 +558,17 @@ export async function setChecked(listingId: string, checked: boolean) {
   revalidatePath('/admin')
 }
 
-export async function removeContent(table: 'listings' | 'requests' | 'replies', id: string) {
+export async function removeContent(table: 'listings' | 'requests' | 'replies' | 'room_messages', id: string) {
   const { profile } = await me()
   if (!profile.is_admin) return
   if (table === 'listings') {
     const [gone] = await sql<{ photos: string[]; items: Item[] }>`delete from listings where id = ${id} returning photos, items`
     if (gone && mediaEnabled()) after(() => deleteMedia(listingMedia(gone)))
   } else if (table === 'requests') await sql`delete from requests where id = ${id}`
-  else if (table === 'replies') {
+  else if (table === 'room_messages') {
+    const [x] = await sql`update room_messages set deleted_at = now() where id = ${Number(id)} and deleted_at is null returning room`
+    if (x) revalidatePath(`/rooms/${x.room}`)
+  } else if (table === 'replies') {
     const [x] = await sql`delete from replies where id = ${id} returning request_id`
     if (x) revalidatePath(`/requests/${x.request_id}`)
   }
@@ -569,4 +578,108 @@ export async function removeContent(table: 'listings' | 'requests' | 'replies', 
 export async function removePost(id: string) {
   await removeContent('requests', id)
   redirect('/requests')
+}
+
+// ───────────── referrals ─────────────
+
+/** Recommend a listing to a colleague: one slip per colleague and listing, never to its owner (the database checks). */
+export async function referListing(listingId: string, f: FormData) {
+  const { uid, profile } = await me()
+  const to = str(f, 'to')
+  if (!UUID.test(listingId) || !UUID.test(to) || to === uid) return
+  const note = str(f, 'note', 280)
+  const [r] = await sql`insert into referrals (referrer_id, to_id, listing_id, note)
+    select ${uid}, ${to}, id, ${note} from listings where id = ${listingId} and is_active
+    on conflict do nothing returning (select title from listings where id = ${listingId}) as title`.catch(() => [])
+  if (r) {
+    const body = `${profile.name} recommends ${r.title} for you${note ? `: ${note}` : ''}`
+    await notify([to], { kind: 'referral', body, link: `/l/${listingId}`, actor: uid }, { email: { subject: `${profile.name} recommends ${r.title}`, text: body } })
+  }
+  revalidatePath(`/l/${listingId}`)
+}
+
+// ───────────── rooms ─────────────
+
+export async function sendRoomMessage(slug: string, body: string): Promise<Result> {
+  const { uid, lang } = await me()
+  const text = body.trim().slice(0, 1000)
+  if (!text || !/^[a-z0-9-]{2,40}$/.test(slug)) return { ok: false, error: t(lang, 'error_generic') }
+  try {
+    await sql`insert into room_messages (room, sender_id, body) values (${slug}, ${uid}, ${text})`
+    return { ok: true }
+  } catch (e) {
+    const msg = String((e as Error).message)
+    return { ok: false, error: t(lang, msg.includes('slow mode') ? 'room_slow' : msg.includes('archived') ? 'room_archived' : 'error_generic') }
+  }
+}
+
+export async function addRoom(f: FormData) {
+  const { profile } = await me()
+  if (!profile.is_admin) return
+  const name = str(f, 'name', 60)
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
+  if (name.length < 2 || slug.length < 2) return
+  await sql`insert into rooms (slug, name, name_hi) values (${slug}, ${name}, ${str(f, 'name_hi', 60)})
+    on conflict (slug) do update set archived = false`
+  revalidatePath('/rooms')
+  revalidatePath('/admin')
+}
+
+export async function setRoomArchived(slug: string, archived: boolean) {
+  const { profile } = await me()
+  if (!profile.is_admin) return
+  await sql`update rooms set archived = ${archived} where slug = ${slug}`
+  revalidatePath('/rooms')
+  revalidatePath('/admin')
+}
+
+// ───────────── TSBI Faves ─────────────
+
+/** Vote (or take a vote back) while this year's voting is open. The database caps it at 3 and refuses your own listing. */
+export async function voteFave(listingId: string, on: boolean) {
+  const { uid } = await me()
+  if (!UUID.test(listingId)) return
+  const [season] = await sql<{ year: number }>`select year from fave_seasons
+    where announced_at is null and now() between opens_at and closes_at order by year desc limit 1`
+  if (!season) return
+  if (on) await sql`insert into fave_votes (year, user_id, listing_id) values (${season.year}, ${uid}, ${listingId}) on conflict do nothing`.catch(() => {})
+  else await sql`delete from fave_votes where year = ${season.year} and user_id = ${uid} and listing_id = ${listingId}`
+  revalidatePath('/faves')
+  revalidatePath(`/l/${listingId}`)
+}
+
+export async function openFaves(f: FormData) {
+  const { uid, profile } = await me()
+  const closes = str(f, 'closes', 10)
+  if (!profile.is_admin || !DATE.test(closes)) return
+  // The season is this calendar year (India time); voting ends at midnight after the chosen day.
+  const [s] = await sql<{ year: number }>`insert into fave_seasons (year, closes_at)
+    values (extract(year from ist_today())::int, (${closes}::date + 1)::timestamp at time zone 'Asia/Kolkata')
+    on conflict do nothing returning year`
+  if (s) {
+    const everyone = await sql<{ id: string }>`select id from profiles where name <> '' and id <> ${uid}`
+    after(() => notify(everyone.map((p) => p.id), { kind: 'faves', body: `TSBI Faves ${s.year}: voting is open. Pick up to 3 colleague businesses you love.`, link: '/faves' }))
+  }
+  revalidatePath('/admin')
+  revalidatePath('/', 'layout')
+}
+
+export async function announceFaves(year: number) {
+  const { profile } = await me()
+  if (!profile.is_admin) return
+  const [r] = await sql<{ w: string[] | null }>`select announce_faves(${year}) as w`
+  const winners = r?.w ?? []
+  if (winners.length) {
+    const owners = await sql<{ owner_id: string; title: string }>`select owner_id, title from listings where id = any(${winners}::uuid[])`
+    const everyone = await sql<{ id: string }>`select id from profiles where name <> ''`
+    after(async () => {
+      for (const o of owners)
+        await notify([o.owner_id], { kind: 'faves', body: `${o.title} is a TSBI Fave ${year}!`, link: '/faves' }, {
+          email: { subject: `${o.title} is a TSBI Fave ${year}`, text: `Colleagues voted ${o.title} one of TSBI's favourite businesses this year. Congratulations!` },
+        })
+      await notify(everyone.map((p) => p.id), { kind: 'faves', body: `TSBI Faves ${year} are out. See which colleague businesses won.`, link: '/faves' })
+    })
+  }
+  revalidatePath('/admin')
+  revalidatePath('/', 'layout')
 }

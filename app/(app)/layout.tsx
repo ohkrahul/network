@@ -26,6 +26,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
   const labels = {
     search: t(lang, 'nav_search'),
     requests: t(lang, 'nav_requests'),
+    rooms: t(lang, 'nav_rooms'),
     offers: t(lang, 'nav_offers'),
     chats: t(lang, 'nav_chats'),
     impact: t(lang, 'nav_impact'),

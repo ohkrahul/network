@@ -3,7 +3,7 @@ import { sql } from '@/lib/db'
 import { inr, t, type Key, type Lang } from '@/lib/i18n'
 
 type Summary = {
-  totals: Record<'people_listed' | 'listings' | 'requests' | 'questions' | 'answers' | 'connections' | 'deals' | 'value_inr' | 'saved_inr', number>
+  totals: Record<'people_listed' | 'listings' | 'requests' | 'questions' | 'answers' | 'referrals' | 'referred_deals' | 'connections' | 'deals' | 'value_inr' | 'saved_inr', number>
   monthly: { month: string; connections: number; deals: number; value_inr: number }[]
   categories: { category: string; category_hi: string; connections: number; deals: number; value_inr: number }[]
   top_helpers: { id: string; name: string; helped: number }[]
@@ -27,6 +27,8 @@ export default async function ImpactPage() {
     ['t_answers', s.totals.answers],
     ['t_connections', s.totals.connections],
     ['t_deals', s.totals.deals],
+    ['t_referrals', s.totals.referrals ?? 0],
+    ['t_referred_deals', s.totals.referred_deals ?? 0],
   ]
 
   return (

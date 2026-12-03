@@ -8,6 +8,7 @@ import {
   ChartColumnIcon,
   EllipsisIcon,
   UsersRoundIcon,
+  HashIcon,
   MessagesSquareIcon,
   ScrollTextIcon,
   SearchIcon,
@@ -21,7 +22,7 @@ import { Brand } from '@/components/brand'
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 
 type Labels = Record<
-  'search' | 'requests' | 'offers' | 'chats' | 'impact' | 'me' | 'admin' | 'rules' | 'alerts' | 'tagline' | 'more' | 'new_message',
+  'search' | 'requests' | 'rooms' | 'offers' | 'chats' | 'impact' | 'me' | 'admin' | 'rules' | 'alerts' | 'tagline' | 'more' | 'new_message',
   string
 >
 
@@ -115,6 +116,7 @@ export function Nav(props: {
     { href: '/', label: l.search, icon: SearchIcon, tab: true },
     { href: '/requests', label: l.requests, icon: UsersRoundIcon, tab: true },
     { href: '/chats', label: l.chats, icon: MessagesSquareIcon, tab: true, count: unread.length },
+    { href: '/rooms', label: l.rooms, icon: HashIcon },
     { href: '/offers', label: l.offers, icon: TagIcon },
     { href: '/impact', label: l.impact, icon: ChartColumnIcon },
     { href: '/me', label: l.me, icon: UserIcon, tab: true },

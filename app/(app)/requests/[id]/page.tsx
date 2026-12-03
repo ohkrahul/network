@@ -40,7 +40,7 @@ export default async function RequestPage(props: PageProps<'/requests/[id]'>) {
         (select count(*) from reply_votes v where v.reply_id = x.id)::int as votes,
         exists (select 1 from reply_votes v where v.reply_id = x.id and v.user_id = ${uid}) as voted
       from replies x where x.request_id = ${id} order by x.created_at`,
-    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards
+    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave from listing_cards
       where category = ${r.category} and is_active and owner_id <> ${r.requester_id} order by checked desc limit 6`,
     sql<{ id: string; title: string }>`select id, title from listings where owner_id = ${uid} and is_active`,
     sql<{ following: boolean }>`select exists (select 1 from request_follows where user_id = ${uid} and request_id = ${id}) as following`,

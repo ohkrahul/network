@@ -1,18 +1,19 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { BadgeCheckIcon, ClockIcon, HeartHandshakeIcon, IndianRupeeIcon, MapIcon, MapPinIcon, PencilIcon, TagIcon } from 'lucide-react'
+import { AwardIcon, BadgeCheckIcon, ClockIcon, HeartHandshakeIcon, IndianRupeeIcon, MapIcon, MapPinIcon, PencilIcon, SendIcon, TagIcon } from 'lucide-react'
 import { me, namesFor } from '@/lib/session'
 import { sql } from '@/lib/db'
 import { media, thumbs as thumbUrls } from '@/lib/media'
 import { CategoryPhoto } from '@/lib/category-photo'
 import { inr, t, type Key } from '@/lib/i18n'
-import { deleteListing } from '@/app/actions'
+import { deleteListing, referListing, voteFave } from '@/app/actions'
 import { ConfirmDelete } from '@/components/confirm-delete'
 import { ListingActions } from '@/components/listing-actions'
-import { endsLabel, LISTING_GRID, ListingRow, type ListingLite } from '@/components/listing-row'
+import { endsLabel, FaveBadge, LISTING_GRID, ListingRow, type ListingLite } from '@/components/listing-row'
 import { BadgeList } from '@/components/badge-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 type Recs = { used_by: number; recs: { asker_id: string; name: string; testimonial: string | null; at: string }[] }
 
@@ -22,13 +23,13 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
   // Hidden listings are visible only to their owner and admins.
   const [l] = await sql`select l.id, l.owner_id, l.kind, l.title, l.category, l.description, l.city, l.photos, l.items,
-      l.hours, l.service_area, l.price_note, l.checked, l.is_active, c.offer, c.offer_days_left, c.vouch_count
+      l.hours, l.service_area, l.price_note, l.checked, l.is_active, c.offer, c.offer_days_left, c.vouch_count, c.fave
     from listings l join listing_cards c on c.id = l.id
     where l.id = ${id} and (l.is_active or l.owner_id = ${uid} or ${profile.is_admin})`
   if (!l) notFound()
   const items = l.items as { name: string; price_inr: number | null; note: string; photo: string | null }[]
 
-  const [[owner], [cat], [{ r }], [{ badges }], [{ saved }], vouchers, similar] = await Promise.all([
+  const [[owner], [cat], [{ r }], [{ badges }], [{ saved }], vouchers, similar, referred, [season]] = await Promise.all([
     sql`select id, name, department, whatsapp from profiles where id = ${l.owner_id}`,
     sql`select name, name_hi from categories where slug = ${l.category}`,
     sql<{ r: Recs }>`select listing_recommendations(${id}) as r`,
@@ -36,10 +37,24 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
     sql<{ saved: number }>`select count(*) as saved from saves where listing_id = ${id} and user_id = ${uid}`,
     sql<{ user_id: string; name: string }>`select v.user_id, p.name from vouches v join profiles p on p.id = v.user_id
       where v.listing_id = ${id} order by v.created_at limit 20`,
-    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count
+    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
       from listing_cards where category = ${l.category} and is_active and id <> ${id}
       order by checked desc, vouch_count desc, updated_at desc limit 4`,
+    sql<{ to_id: string }>`select to_id from referrals where referrer_id = ${uid} and listing_id = ${id}`,
+    // This year's Faves voting, if it's open: my votes so far and whether one is for this listing.
+    sql<{ year: number; used: number; mine: boolean }>`select s.year,
+        (select count(*) from fave_votes v where v.year = s.year and v.user_id = ${uid})::int as used,
+        exists (select 1 from fave_votes v where v.year = s.year and v.user_id = ${uid} and v.listing_id = ${id}) as mine
+      from fave_seasons s where s.announced_at is null and now() between s.opens_at and s.closes_at order by s.year desc limit 1`,
   ])
+  // Who can be referred: everyone but me, the owner and people already referred.
+  const colleagues = l.owner_id === uid || !l.is_active
+    ? []
+    : await sql<{ id: string; name: string }>`select id, name from profiles
+        where name <> '' and id <> ${uid} and id <> ${l.owner_id}
+          and id not in (select to_id from referrals where referrer_id = ${uid} and listing_id = ${id})
+        order by name`
+  const referredNames = await namesFor(referred.map((x) => x.to_id))
   const photos = media(l.photos)
   const itemPhotos = thumbUrls(items.map((i) => i.photo).filter((p): p is string => Boolean(p)))
   const similarNames = await namesFor(similar.map((s) => s.owner_id))
@@ -105,7 +120,10 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
             </span>
           )}
         </div>
-        <BadgeList badges={badges ?? []} lang={lang} />
+        <div className="flex flex-wrap items-center gap-2">
+          <FaveBadge year={l.fave} lang={lang} />
+          <BadgeList badges={badges ?? []} lang={lang} />
+        </div>
         {vouchers.length > 0 && (
           <p className="flex items-start gap-2 text-sm text-muted-foreground">
             <HeartHandshakeIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
@@ -235,6 +253,51 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
             />
           )}
         </div>
+        {!mine && season && l.is_active && (
+          <form action={voteFave.bind(null, l.id, !season.mine)} className="mt-4 rounded-xl border border-marigold/40 bg-marigold/10 p-4">
+            <Button type="submit" variant={season.mine ? 'default' : 'outline'} className="w-full" disabled={!season.mine && season.used >= 3}>
+              <AwardIcon /> {season.mine ? t(lang, 'faves_voted') : t(lang, 'faves_vote_this', { year: season.year })}
+            </Button>
+            <p className="mt-2 text-center text-xs text-muted-foreground">{t(lang, 'faves_left', { n: 3 - season.used })}</p>
+          </form>
+        )}
+        {!mine && l.is_active && (
+          <section aria-labelledby="refer" className="mt-4 rounded-xl border bg-background p-5">
+            <h2 id="refer" className="font-semibold text-ink">
+              {t(lang, 'refer_title')}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">{t(lang, 'refer_hint')}</p>
+            {colleagues.length > 0 && (
+              <form action={referListing.bind(null, l.id)} className="mt-3 grid gap-2">
+                <select
+                  name="to"
+                  required
+                  defaultValue=""
+                  aria-label={t(lang, 'ask_pick')}
+                  className="h-10 rounded-lg border border-input bg-background px-2 text-sm"
+                >
+                  <option value="" disabled>
+                    {t(lang, 'ask_pick')}
+                  </option>
+                  {colleagues.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <Input name="note" maxLength={280} placeholder={t(lang, 'refer_note_ph')} aria-label={t(lang, 'refer_note')} />
+                <Button type="submit" variant="outline">
+                  <SendIcon /> {t(lang, 'send')}
+                </Button>
+              </form>
+            )}
+            {referred.length > 0 && (
+              <p className="mt-3 text-sm text-muted-foreground">
+                {t(lang, 'referred_list', { names: referred.map((x) => referredNames[x.to_id]?.name || t(lang, 'someone')).join(', ') })}
+              </p>
+            )}
+          </section>
+        )}
       </aside>
     </article>
   )

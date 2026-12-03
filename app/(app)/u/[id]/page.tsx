@@ -14,7 +14,7 @@ export default async function PersonPage(props: PageProps<'/u/[id]'>) {
   const [person] = await sql<{ id: string; name: string; department: string }>`select id, name, department from profiles where id = ${id}`
   if (!person) notFound()
   const [ls, replies, [{ badges }]] = await Promise.all([
-    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count from listing_cards
+    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave from listing_cards
       where owner_id = ${id} and is_active order by created_at desc`,
     sql<{ id: string; body: string; request_id: string }>`select id, body, request_id from replies
       where author_id = ${id} order by created_at desc limit 10`,
