@@ -37,6 +37,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
     tagline: t(lang, 'tagline'),
     more: t(lang, 'nav_more'),
     new_message: t(lang, 'new_message'),
+    sign_out: t(lang, 'sign_out'),
   }
 
   return (

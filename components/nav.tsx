@@ -9,6 +9,7 @@ import {
   EllipsisIcon,
   UsersRoundIcon,
   HashIcon,
+  LogOutIcon,
   MessagesSquareIcon,
   ScrollTextIcon,
   SearchIcon,
@@ -18,11 +19,12 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { signOut } from '@/app/actions'
 import { Brand } from '@/components/brand'
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 
 type Labels = Record<
-  'search' | 'requests' | 'rooms' | 'offers' | 'chats' | 'impact' | 'me' | 'admin' | 'rules' | 'alerts' | 'tagline' | 'more' | 'new_message',
+  'search' | 'requests' | 'rooms' | 'offers' | 'chats' | 'impact' | 'me' | 'admin' | 'rules' | 'alerts' | 'tagline' | 'more' | 'new_message' | 'sign_out',
   string
 >
 
@@ -45,6 +47,17 @@ function Bell({ label, count, current }: { label: string; count: number; current
       <BellIcon className="size-5" />
       <Count n={count} className="absolute -top-0.5 -right-0.5" />
     </Link>
+  )
+}
+
+function SignOut({ label, className }: { label: string; className: string }) {
+  return (
+    <form action={signOut}>
+      <button type="submit" className={cn('flex w-full items-center gap-3 rounded-lg px-3 font-medium text-foreground/75 hover:bg-muted hover:text-ink', className)}>
+        <LogOutIcon className="size-5" />
+        {label}
+      </button>
+    </form>
   )
 }
 
@@ -152,6 +165,9 @@ export function Nav(props: {
             </Link>
           ))}
         </nav>
+        <div className="mt-auto border-t pt-4">
+          <SignOut label={l.sign_out} className="h-11 text-[0.95rem]" />
+        </div>
       </aside>
 
       {/* Phone and tablet: top bar */}
@@ -198,6 +214,9 @@ export function Nav(props: {
                   </Link>
                 </SheetClose>
               ))}
+              <div className="mt-1 border-t pt-2">
+                <SignOut label={l.sign_out} className="h-12 text-base" />
+              </div>
             </nav>
           </SheetContent>
         </Sheet>
