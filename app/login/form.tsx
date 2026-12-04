@@ -53,7 +53,8 @@ export function LoginForm({ labels: l, next }: { labels: Labels; next: string })
           <Input
             id="email"
             type="email"
-            autoComplete="email"
+            // "username", not "email": Chrome then stops offering saved personal addresses (Gmail) on a TSBI-only field.
+            autoComplete="username"
             inputMode="email"
             placeholder="name@tsbi.in"
             required

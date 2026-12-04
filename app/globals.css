@@ -90,4 +90,10 @@
   html {
     @apply font-sans;
   }
+  /* Chrome paints autofilled fields pale blue and can leave the text unreadable: keep our own colours. */
+  input:-webkit-autofill {
+    -webkit-text-fill-color: var(--foreground);
+    caret-color: var(--foreground);
+    box-shadow: 0 0 0 1000px var(--background) inset;
+  }
 }
