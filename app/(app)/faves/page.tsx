@@ -29,9 +29,9 @@ export default async function FavesPage() {
   // Open: every active colleague business except mine. Announced: the winners, in their order.
   const [listings, mine] = await Promise.all([
     season.open
-      ? sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
+      ? sql<ListingLite>`select id, title, business_name, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
           from listing_cards where is_active and owner_id <> ${uid} order by category, title`
-      : sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
+      : sql<ListingLite>`select id, title, business_name, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
           from listing_cards where id = any(${season.winners}::uuid[]) order by array_position(${season.winners}::uuid[], id)`,
     season.open ? sql<{ listing_id: string }>`select listing_id from fave_votes where year = ${season.year} and user_id = ${uid}` : [],
   ])

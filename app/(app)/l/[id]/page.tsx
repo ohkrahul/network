@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { AwardIcon, BadgeCheckIcon, ClockIcon, HeartHandshakeIcon, IndianRupeeIcon, MapIcon, MapPinIcon, PencilIcon, SendIcon, TagIcon } from 'lucide-react'
+import { AwardIcon, BadgeCheckIcon, ClockIcon, ExternalLinkIcon, GlobeIcon, HeartHandshakeIcon, IndianRupeeIcon, MapIcon, MapPinIcon, PencilIcon, SendIcon, TagIcon } from 'lucide-react'
 import { me, namesFor } from '@/lib/session'
 import { sql } from '@/lib/db'
 import { media, thumbs as thumbUrls } from '@/lib/media'
@@ -15,6 +15,20 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
+// A social page is named by its site; anything else by its address ("mehtasilver.in").
+const SITES: [RegExp, string][] = [
+  [/(^|\.)instagram\.com$/, 'Instagram'],
+  [/(^|\.)(facebook|fb)\.com$/, 'Facebook'],
+  [/(^|\.)(youtube\.com|youtu\.be)$/, 'YouTube'],
+  [/(^|\.)linkedin\.com$/, 'LinkedIn'],
+  [/(^|\.)(x|twitter)\.com$/, 'X'],
+  [/(^|\.)(wa\.me|whatsapp\.com)$/, 'WhatsApp'],
+]
+const siteName = (url: string) => {
+  const host = new URL(url).hostname.replace(/^www\./, '')
+  return SITES.find(([re]) => re.test(host))?.[1] ?? host
+}
+
 type Recs = { used_by: number; recs: { asker_id: string; name: string; testimonial: string | null; at: string }[] }
 
 export default async function ListingPage(props: PageProps<'/l/[id]'>) {
@@ -23,7 +37,7 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
   // Hidden listings are visible only to their owner and admins.
   const [l] = await sql`select l.id, l.owner_id, l.kind, l.title, l.category, l.description, l.city, l.photos, l.items,
-      l.hours, l.service_area, l.price_note, l.checked, l.is_active, c.offer, c.offer_days_left, c.vouch_count, c.fave
+      l.hours, l.service_area, l.price_note, l.business_name, l.website, l.socials, l.checked, l.is_active, c.offer, c.offer_days_left, c.vouch_count, c.fave
     from listings l join listing_cards c on c.id = l.id
     where l.id = ${id} and (l.is_active or l.owner_id = ${uid} or ${profile.is_admin})`
   if (!l) notFound()
@@ -37,7 +51,7 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
     sql<{ saved: number }>`select count(*) as saved from saves where listing_id = ${id} and user_id = ${uid}`,
     sql<{ user_id: string; name: string }>`select v.user_id, p.name from vouches v join profiles p on p.id = v.user_id
       where v.listing_id = ${id} order by v.created_at limit 20`,
-    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
+    sql<ListingLite>`select id, title, business_name, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
       from listing_cards where category = ${l.category} and is_active and id <> ${id}
       order by checked desc, vouch_count desc, updated_at desc limit 4`,
     sql<{ to_id: string }>`select to_id from referrals where referrer_id = ${uid} and listing_id = ${id}`,
@@ -106,6 +120,7 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
           )}
         </div>
         <h1 className="font-heading text-2xl font-semibold leading-tight tracking-tight text-ink sm:text-3xl">{l.title}</h1>
+        {l.business_name && <p className="-mt-1 text-lg font-semibold text-primary">{l.business_name}</p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
           <span>{t(lang, `kind_${l.kind}` as Key)}</span>
           {owner && (
@@ -148,6 +163,24 @@ export default async function ListingPage(props: PageProps<'/l/[id]'>) {
             </div>
           ))}
         </dl>
+      )}
+
+      {(l.website || l.socials.length > 0) && (
+        <ul className="flex flex-wrap gap-2">
+          {[l.website, ...l.socials].filter(Boolean).map((url: string, i: number) => (
+            <li key={url}>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-sm font-medium text-ink hover:border-primary hover:text-primary"
+              >
+                {i === 0 && l.website ? <GlobeIcon className="size-4" aria-hidden /> : <ExternalLinkIcon className="size-4" aria-hidden />}
+                {siteName(url)}
+              </a>
+            </li>
+          ))}
+        </ul>
       )}
 
       {l.offer && (

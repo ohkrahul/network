@@ -31,9 +31,15 @@ type Listing = {
   price_note: string | null
   offer_until: string | null
   items: CatalogueItem[]
+  business_name: string | null
+  website: string | null
+  socials: string[]
 }
 
 const KINDS = ['business', 'family', 'connect', 'expertise'] as const
+const SOCIAL_PH = ['instagram.com/yourshop', 'facebook.com/yourshop', 'youtube.com/@yourshop']
+// A web address, with or without https:// (the server checks again). Caught here, a typo keeps the rest of the form.
+const WEB = String.raw`(https?:\/\/)?[^\s:\/]+\.[^\s]+`
 
 export function ListingForm(props: {
   lang: Lang
@@ -133,6 +139,20 @@ export function ListingForm(props: {
         </label>
       )}
 
+      {kind !== 'expertise' && (
+        <div className="grid gap-2">
+          <Label htmlFor="business_name">{t(lang, 'f_business_name')}</Label>
+          <Input
+            id="business_name"
+            name="business_name"
+            maxLength={80}
+            defaultValue={listing?.business_name ?? ''}
+            placeholder={t(lang, 'f_business_name_ph')}
+            autoComplete="organization"
+          />
+        </div>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor="category">{t(lang, 'f_category')}</Label>
@@ -201,6 +221,23 @@ export function ListingForm(props: {
             <Label htmlFor="price_note">{t(lang, 'f_price')}</Label>
             <Input id="price_note" name="price_note" maxLength={80} defaultValue={listing?.price_note ?? ''} placeholder={t(lang, 'f_price_ph')} />
           </div>
+        </div>
+      </fieldset>
+
+      <fieldset className="grid gap-4">
+        <legend className="mb-1 text-sm font-medium">{t(lang, 'f_links')}</legend>
+        <p className="-mt-2 text-sm text-muted-foreground">{t(lang, 'f_links_hint')}</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-2">
+            <Label htmlFor="website">{t(lang, 'f_website')}</Label>
+            <Input id="website" name="website" inputMode="url" autoComplete="url" maxLength={300} pattern={WEB} title={t(lang, 'f_links_bad')} defaultValue={listing?.website ?? ''} placeholder={t(lang, 'f_website_ph')} />
+          </div>
+          {SOCIAL_PH.map((ph, i) => (
+            <div key={ph} className="grid gap-2">
+              <Label htmlFor={`social${i}`}>{t(lang, 'f_social', { n: i + 1 })}</Label>
+              <Input id={`social${i}`} name="socials" inputMode="url" maxLength={300} pattern={WEB} title={t(lang, 'f_links_bad')} defaultValue={listing?.socials?.[i] ?? ''} placeholder={ph} />
+            </div>
+          ))}
         </div>
       </fieldset>
 

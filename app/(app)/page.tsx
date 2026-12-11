@@ -146,7 +146,7 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
   const hits = await sql<Hit>`select * from search_all(${q}, ${q_embedding}::vector, ${city || null})`
   const listingIds = hits.filter((h) => h.kind === 'listing').map((h) => h.id)
   const rows = listingIds.length
-    ? await sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
+    ? await sql<ListingLite>`select id, title, business_name, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
         from listing_cards where id = any(${listingIds}::uuid[])`
     : []
   const byId = new Map(rows.map((r) => [r.id, r]))
@@ -224,7 +224,7 @@ async function Results({ q, city, lang, catName }: { q: string; city: string; la
 async function CategoryView({ cat, lang, title, filter, sort }: { cat: string; lang: Lang; title: string; filter: string; sort: string }) {
   const since = await daysAgo(30)
   const [ls, rs] = await Promise.all([
-    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave from listing_cards
+    sql<ListingLite>`select id, title, business_name, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave from listing_cards
       where category = ${cat} and is_active
         and (${filter}::text <> 'checked' or checked) and (${filter}::text <> 'offer' or offer is not null)
       order by case when ${sort}::text = 'new' then created_at end desc nulls last, checked desc, vouch_count desc, updated_at desc
@@ -296,10 +296,10 @@ async function Landing({ lang, uid, owner }: { lang: Lang; uid: string; owner: b
   const [rs, ls, trending, mine, [week], [faves]] = await Promise.all([
     sql<RequestLite>`select id, title, city, urgency, budget_inr, status, requester_id, created_at from requests
       where type = 'need' and urgency = 'today' and status = 'open' and created_at > ${since} order by created_at desc limit 5`,
-    sql<ListingLite>`select c.id, c.title, c.kind, c.city, c.offer, c.offer_days_left, c.checked, c.photos, c.owner_id, c.is_active, c.category, c.vouch_count, c.fave
+    sql<ListingLite>`select c.id, c.title, c.business_name, c.kind, c.city, c.offer, c.offer_days_left, c.checked, c.photos, c.owner_id, c.is_active, c.category, c.vouch_count, c.fave
       from listing_cards c join (select listing_id, sum(views) as v from listing_views where day > ist_today() - 7 group by listing_id) t on t.listing_id = c.id
       where c.is_active order by t.v desc limit 4`,
-    sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave from listing_cards
+    sql<ListingLite>`select id, title, business_name, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave from listing_cards
       where is_active order by created_at desc limit 8`,
     // Open requests (30 days) in the categories this person lists in, not their own.
     owner
@@ -323,7 +323,7 @@ async function Landing({ lang, uid, owner }: { lang: Lang; uid: string; owner: b
       order by year desc limit 1`,
   ])
   const winners = faves && !faves.open && faves.winners.length
-    ? await sql<ListingLite>`select id, title, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
+    ? await sql<ListingLite>`select id, title, business_name, kind, city, offer, offer_days_left, checked, photos, owner_id, is_active, category, vouch_count, fave
         from listing_cards where id = any(${faves.winners}::uuid[]) and is_active order by array_position(${faves.winners}::uuid[], id)`
     : []
   const names = await namesFor([...[...ls, ...trending, ...winners].map((l) => l.owner_id), ...[...rs, ...mine].map((r) => r.requester_id)])

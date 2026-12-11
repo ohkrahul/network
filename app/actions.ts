@@ -17,6 +17,16 @@ import { t } from '@/lib/i18n'
 export type Result = { ok: boolean; error?: string } | null
 
 const str = (f: FormData, k: string, max = 2000) => String(f.get(k) ?? '').trim().slice(0, max)
+/** "instagram.com/shop" → "https://instagram.com/shop". Empty → null. Anything that isn't an http(s) web address → false. */
+function webLink(raw: string): string | null | false {
+  if (!raw) return null
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`)
+    return /^https?:$/.test(u.protocol) && u.hostname.includes('.') && u.href.length <= 300 ? u.href : false
+  } catch {
+    return false
+  }
+}
 const rupees = (f: FormData, k: string) => {
   const v = str(f, k, 12).replace(/[^\d]/g, '')
   return v ? Math.min(Number(v), 2_000_000_000) : null
@@ -130,13 +140,17 @@ export async function saveListing(_: Result, f: FormData): Promise<Result> {
   const items = parseItems(str(f, 'items', 20000), uid)
   const [hours, serviceArea, priceNote] = [str(f, 'hours', 80) || null, str(f, 'service_area', 120) || null, str(f, 'price_note', 80) || null]
   const offerUntil = offer && DATE.test(str(f, 'offer_until', 10)) ? str(f, 'offer_until', 10) : null
+  const businessName = str(f, 'business_name', 80) || null
+  const [website, ...socialLinks] = [str(f, 'website', 300), ...f.getAll('socials').slice(0, 3).map((v) => String(v).trim().slice(0, 300))].map(webLink)
+  if (website === false || socialLinks.includes(false)) return { ok: false, error: t(lang, 'f_links_bad') }
+  const socials = socialLinks.filter((x): x is string => Boolean(x))
 
   if (!KINDS.includes(kind) || title.length < 3) return { ok: false, error: t(lang, 'f_title') }
   if (!id && f.get('rules') !== 'on') return { ok: false, error: t(lang, 'f_rules') }
   const consent = f.get('consent') === 'on'
   if ((kind === 'family' || kind === 'connect') && !consent) return { ok: false, error: t(lang, 'f_consent') }
 
-  const embedding = await embedText(`${title}\n${description}\n${offer ?? ''}\n${items.map((i) => i.name).join(', ')}`)
+  const embedding = await embedText(`${businessName ?? ''}\n${title}\n${description}\n${offer ?? ''}\n${items.map((i) => i.name).join(', ')}`)
   const [category, city] = [str(f, 'category', 40), str(f, 'city', 60)]
   let saved: { id: string }[]
   try {
@@ -145,12 +159,14 @@ export async function saveListing(_: Result, f: FormData): Promise<Result> {
             city = ${city}, offer = ${offer}, offer_until = ${offerUntil}::date,
             offer_set_at = case when offer is distinct from ${offer} then (case when ${offer}::text is null then null else now() end) else offer_set_at end,
             photos = ${photos}, items = ${JSON.stringify(items)}::jsonb, hours = ${hours}, service_area = ${serviceArea}, price_note = ${priceNote},
+            business_name = ${businessName}, website = ${website}, socials = ${socials},
             consent_confirmed = ${consent}, is_active = ${f.get('is_active') === 'on'}, embedding = coalesce(${embedding}::vector, embedding)
           where id = ${id} and owner_id = ${uid} returning id`
       : await sql`insert into listings (owner_id, kind, title, category, description, city, offer, offer_until, offer_set_at, photos, items,
-            hours, service_area, price_note, consent_confirmed, embedding)
+            hours, service_area, price_note, business_name, website, socials, consent_confirmed, embedding)
           values (${uid}, ${kind}, ${title}, ${category}, ${description}, ${city}, ${offer}, ${offerUntil}::date, ${offer ? new Date().toISOString() : null},
-            ${photos}, ${JSON.stringify(items)}::jsonb, ${hours}, ${serviceArea}, ${priceNote}, ${consent}, ${embedding}::vector)
+            ${photos}, ${JSON.stringify(items)}::jsonb, ${hours}, ${serviceArea}, ${priceNote}, ${businessName}, ${website}, ${socials},
+            ${consent}, ${embedding}::vector)
           returning id`
   } catch {
     return { ok: false, error: t(lang, 'error_generic') }

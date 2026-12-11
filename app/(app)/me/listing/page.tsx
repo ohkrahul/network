@@ -14,7 +14,7 @@ export default async function ListingEditor(props: PageProps<'/me/listing'>) {
     sql<{ slug: string; name: string; name_hi: string }>`select slug, name, name_hi from categories order by name`,
     editing
       ? sql`select id, kind, title, category, description, city, offer, to_char(offer_until, 'YYYY-MM-DD') as offer_until, photos, items,
-            hours, service_area, price_note, consent_confirmed, is_active
+            hours, service_area, price_note, business_name, website, socials, consent_confirmed, is_active
           from listings where id = ${id} and owner_id = ${uid}`
       : Promise.resolve([]),
   ])

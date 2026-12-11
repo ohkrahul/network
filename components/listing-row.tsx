@@ -18,6 +18,7 @@ export type ListingLite = {
   offer_days_left?: number | null
   vouch_count?: number
   fave?: number | null
+  business_name?: string | null
 }
 
 /** "TSBI Fave 2026": a listing colleagues voted one of the year's favourites. */
@@ -63,6 +64,7 @@ export function ListingRow(props: { l: ListingLite; owner?: string; thumb?: stri
               </Badge>
             )}
           </div>
+          {l.business_name && <p className="truncate text-sm font-medium text-primary">{l.business_name}</p>}
           {l.fave && (
             <div className="mt-1">
               <FaveBadge year={l.fave} lang={lang} />

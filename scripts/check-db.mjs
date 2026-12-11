@@ -93,6 +93,14 @@ try {
   assert.ok((await hits('thali')).includes(L))
   ok('offers end on their date; catalogue (max 12) is searchable')
 
+  await throws('script link', `update listings set website = 'javascript:alert(1)' where id = $1`, [L], /check/)
+  await throws('social not a web address', `update listings set socials = '{"https://instagram.com/a","data:x"}' where id = $1`, [L], /check/)
+  await throws('four socials', `update listings set socials = '{"https://a.in","https://b.in","https://c.in","https://d.in"}' where id = $1`, [L], /check/)
+  await db.query(`update listings set business_name = 'Mehta Silver House', website = 'https://mehtasilver.in/', socials = '{"https://instagram.com/mehta"}' where id = $1`, [L])
+  assert.ok((await hits('mehta silver')).includes(L))
+  assert.equal((await one('select business_name from listing_cards where id = $1', [L])).business_name, 'Mehta Silver House')
+  ok('website and social pages are http(s) links only (3 at most); search finds the business name')
+
   assert.equal((await one(`insert into requests (requester_id, title, category) values ($1, 'CA for GST filing', 'finance') returning type`, [B])).type, 'need')
   await throws('question with urgency',
     `insert into requests (requester_id, title, category, type, urgency) values ($1, 'Any tips?', 'finance', 'question', 'today')`, [B], /check/)
